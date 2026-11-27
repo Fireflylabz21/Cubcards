@@ -1,0 +1,3393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ZoomZap - 3D Storybook Spot the Difference</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 for WebGL 3D Cel-Shaded & PBR Dioramas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js for procedural sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Fredoka & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome for crisp game icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Custom Game Typography & Pure Black OLED Theme Styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #000000;
+            color: #ffffff;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3, .game-font {
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        /* Bubble & Glossy Game Buttons */
+        .btn-game {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 20px rgba(0, 0, 0, 0.25);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-game:active {
+            transform: translateY(4px) scale(0.97);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35), 0 4px 10px rgba(0, 0, 0, 0.25);
+        }
+
+        .btn-game::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 45%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0.25), rgba(255,255,255,0));
+            pointer-events: none;
+        }
+
+        /* Animations */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-10px) rotate(2deg); }
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.6); opacity: 0; }
+            70% { transform: scale(1.08); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        @keyframes popMarker {
+            0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
+            65% { transform: translate(-50%, -50%) scale(1.22); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+
+        @keyframes pulseHint {
+            0%, 100% { transform: translate(-50%, -50%) scale(0.92); box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.85); }
+            50% { transform: translate(-50%, -50%) scale(1.18); box-shadow: 0 0 0 16px rgba(250, 204, 21, 0); }
+        }
+
+        @keyframes pulseTarget {
+            0%, 100% { transform: translate(-50%, -50%) scale(0.95); }
+            50% { transform: translate(-50%, -50%) scale(1.1); }
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        @keyframes shakeWrong {
+            0%, 100% { transform: translate(-50%, -50%) rotate(0deg) scale(1); opacity: 1; }
+            25% { transform: translate(-62%, -50%) rotate(-12deg) scale(1.15); }
+            75% { transform: translate(-38%, -50%) rotate(12deg) scale(1.15); }
+            100% { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+        }
+
+        .animate-float {
+            animation: float 3.5s ease-in-out infinite;
+        }
+
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        .animate-shake {
+            animation: shake 0.35s ease-in-out;
+        }
+
+        /* WebGL Viewport Frames */
+        .viewport-frame {
+            background: transparent;
+            border: 2px solid rgba(251, 191, 36, 0.32);
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.6);
+            z-index: 10;
+            cursor: crosshair;
+        }
+
+        /* 3D-Projected Overlay Markers */
+        .found-ring {
+            position: absolute;
+            width: 46px;
+            height: 46px;
+            border: 4px solid #10b981;
+            background-color: rgba(16, 185, 129, 0.22);
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            animation: popMarker 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            box-shadow: 0 0 14px rgba(16, 185, 129, 0.85), inset 0 0 6px rgba(255, 255, 255, 0.9);
+            z-index: 20;
+        }
+
+        .revealed-ring {
+            position: absolute;
+            width: 48px;
+            height: 48px;
+            border: 4px dashed #fbbf24;
+            background-color: rgba(251, 191, 36, 0.24);
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 14px rgba(251, 191, 36, 0.75);
+            z-index: 22;
+        }
+
+        .revealed-badge {
+            position: absolute;
+            top: -10px;
+            right: -10px;
+            width: 22px;
+            height: 22px;
+            border-radius: 9999px;
+            background: #f59e0b;
+            color: #09090b;
+            border: 2px solid #09090b;
+            font-size: 11px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .hint-ring {
+            position: absolute;
+            width: 58px;
+            height: 58px;
+            border: 4px dashed #facc15;
+            background-color: rgba(250, 204, 21, 0.18);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: pulseHint 1.15s infinite;
+            z-index: 25;
+        }
+
+        .target-pin {
+            position: absolute;
+            width: 52px;
+            height: 52px;
+            border: 3.5px solid #38bdf8;
+            background-color: rgba(56, 189, 248, 0.2);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: pulseTarget 1s infinite;
+            box-shadow: 0 0 16px rgba(56, 189, 248, 0.8), inset 0 0 0 2px #ffffff;
+            z-index: 28;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .target-pin::after {
+            content: '';
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #f43f5e;
+            border: 1.5px solid #ffffff;
+        }
+
+        .wrong-mark {
+            position: absolute;
+            color: #f43f5e;
+            font-size: 28px;
+            font-weight: 800;
+            pointer-events: none;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+            animation: shakeWrong 0.55s ease-in-out forwards;
+            z-index: 30;
+        }
+
+        /* Custom Scrollbar for Level Grid */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-4 bg-black text-white">
+
+    <!-- Shared Fullscreen WebGL Canvas (Renders synchronized dual scissor viewports behind transparent frames) -->
+    <canvas id="webgl-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Main App Shell (Responsive Mobile & Tablet Container) -->
+    <div id="app-container" class="w-full max-w-5xl min-h-[92vh] sm:min-h-[88vh] bg-transparent flex flex-col overflow-hidden relative z-10">
+
+        <!-- ========================================== -->
+        <!-- 1. SPLASH SCREEN                           -->
+        <!-- ========================================== -->
+        <section id="screen-splash" class="flex-1 flex flex-col items-center justify-between p-6 sm:p-10 text-center bg-black/90 backdrop-blur-md rounded-3xl border border-zinc-900">
+            <div class="w-full flex justify-between items-center">
+                <span class="text-xs font-bold uppercase tracking-widest text-amber-400/90 bg-amber-400/10 border border-amber-400/30 px-3 py-1 rounded-full">
+                    <i class="fas fa-cube mr-1"></i> WebGL 3D Storybook Edition
+                </span>
+                <button id="btn-sound-splash" onclick="toggleSound()" class="p-3 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 transition" aria-label="Toggle Sound">
+                    <i class="fas fa-volume-up text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Logo & Animated Mascot SVG -->
+            <div class="flex flex-col items-center my-auto">
+                <div class="w-36 h-36 sm:w-44 sm:h-44 mb-6 animate-float relative">
+                    <svg viewBox="0 0 200 200" class="w-full h-full drop-shadow-2xl">
+                        <circle cx="100" cy="100" r="85" fill="url(#logoGrad)" opacity="0.25"/>
+                        <defs>
+                            <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#38bdf8"/>
+                                <stop offset="100%" stop-color="#f43f5e"/>
+                            </linearGradient>
+                            <linearGradient id="glassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fbbf24"/>
+                                <stop offset="100%" stop-color="#f59e0b"/>
+                            </linearGradient>
+                        </defs>
+                        <!-- Left & Right Split Comparison Cards -->
+                        <rect x="28" y="48" width="64" height="84" rx="14" fill="#38bdf8" stroke="#fff" stroke-width="4"/>
+                        <circle cx="60" cy="82" r="14" fill="#fde047"/>
+                        <path d="M38 118 L55 95 L72 118 Z" fill="#0284c7"/>
+
+                        <rect x="108" y="48" width="64" height="84" rx="14" fill="#f43f5e" stroke="#fff" stroke-width="4"/>
+                        <polygon points="140,66 144,77 156,77 146,84 150,95 140,88 130,95 134,84 124,77 136,77" fill="#fde047"/>
+                        <path d="M118 118 L135 95 L152 118 Z" fill="#be123c"/>
+
+                        <!-- Magnifying Glass Overlay -->
+                        <circle cx="105" cy="105" r="34" fill="rgba(255,255,255,0.22)" stroke="url(#glassGrad)" stroke-width="8"/>
+                        <line x1="130" y1="130" x2="162" y2="162" stroke="#d97706" stroke-width="12" stroke-linecap="round"/>
+                        <line x1="130" y1="130" x2="162" y2="162" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/>
+                        <path d="M90 88 Q95 88 95 83 Q95 88 100 88 Q95 88 95 93 Q95 88 90 88 Z" fill="#ffffff"/>
+                    </svg>
+                </div>
+
+                <h1 class="text-5xl sm:text-6xl font-bold tracking-tight bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-400 bg-clip-text text-transparent drop-shadow-sm">
+                    ZoomZap 3D
+                </h1>
+                <p class="text-zinc-400 text-base sm:text-lg mt-2 font-medium tracking-wide">
+                    Hand-Painted Storybook 3D Dioramas • Spot Every Detail!
+                </p>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="w-full max-w-xs flex flex-col gap-3 mb-4">
+                <button onclick="navigateTo('menu')" class="btn-game w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black game-font text-xl font-bold tracking-wide flex items-center justify-center gap-3 shadow-[0_0_25px_rgba(251,191,36,0.35)]">
+                    <i class="fas fa-play"></i> PLAY NOW
+                </button>
+                <button onclick="navigateTo('about')" class="btn-game w-full py-3.5 px-6 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 game-font text-lg font-semibold flex items-center justify-center gap-2">
+                    <i class="fas fa-info-circle text-amber-400"></i> About ZoomZap 3D
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 2. MENU SCREEN (COMPLEXITY & 3D SCENES)    -->
+        <!-- ========================================== -->
+        <section id="screen-menu" class="hidden flex-1 flex flex-col p-4 sm:p-6 overflow-y-auto bg-black/95 rounded-3xl border border-zinc-900">
+            <!-- Top Header -->
+            <div class="flex items-center justify-between mb-5">
+                <button onclick="navigateTo('splash')" class="p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-100 transition flex items-center gap-2 text-sm font-semibold">
+                    <i class="fas fa-arrow-left text-amber-400"></i> <span class="hidden sm:inline">Home</span>
+                </button>
+                <h2 class="text-2xl sm:text-3xl font-bold text-white">Select 3D Diorama</h2>
+                <div class="flex items-center gap-2 bg-zinc-900 border border-amber-400/40 px-3 py-1.5 rounded-2xl">
+                    <i class="fas fa-star text-amber-400"></i>
+                    <span id="total-stars-display" class="font-bold text-amber-300 text-sm sm:text-base">0 / 18</span>
+                </div>
+            </div>
+
+            <!-- Complexity Selector Pills (Easy & Hard Only) -->
+            <div class="mb-6">
+                <p class="text-xs uppercase tracking-wider text-zinc-400 font-bold mb-2.5 ml-1">1. Choose Complexity</p>
+                <div class="grid grid-cols-2 gap-2.5 sm:gap-3 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800">
+                    <button id="diff-easy" onclick="setDifficulty('easy')" class="diff-btn py-3 px-3 rounded-xl font-bold text-sm sm:text-base transition flex flex-col items-center gap-0.5 bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-lg">
+                        <span class="flex items-center gap-1.5"><i class="fas fa-feather-alt"></i> Easy</span>
+                        <span class="text-[11px] opacity-85 font-medium">4 Diffs • 120s • Relaxed</span>
+                    </button>
+                    <button id="diff-hard" onclick="setDifficulty('hard')" class="diff-btn py-3 px-3 rounded-xl font-bold text-sm sm:text-base transition flex flex-col items-center gap-0.5 text-zinc-300 hover:bg-zinc-900">
+                        <span class="flex items-center gap-1.5"><i class="fas fa-fire"></i> Hard</span>
+                        <span class="text-[11px] opacity-85 font-normal">Up to 8 Diffs • 75s • Expert</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Level Cards Grid -->
+            <div class="flex items-center justify-between mb-2.5 px-1">
+                <p id="levels-section-label" class="text-xs uppercase tracking-wider text-zinc-400 font-bold">2. Choose Illustrated 3D Scene (Easy Collection)</p>
+                <span id="levels-count-badge" class="text-[11px] font-bold text-amber-400 bg-amber-400/10 border border-amber-400/25 px-2.5 py-0.5 rounded-full">6 Worlds</span>
+            </div>
+            <div id="levels-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 flex-1 pb-4">
+                <!-- Populated dynamically via JS -->
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 3. GAMEPLAY SCREEN                         -->
+        <!-- ========================================== -->
+        <section id="screen-game" class="hidden flex-1 flex flex-col p-2.5 sm:p-4 h-full">
+            <!-- Top HUD Bar -->
+            <div class="flex items-center justify-between gap-2 mb-2.5 bg-black/90 backdrop-blur-md p-2.5 sm:p-3 rounded-2xl border border-zinc-800">
+                <button onclick="confirmQuit()" class="p-2.5 sm:px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 transition flex items-center gap-1.5 text-sm font-semibold">
+                    <i class="fas fa-pause text-amber-400"></i>
+                </button>
+
+                <!-- Progress & Level Title -->
+                <div class="flex flex-col items-center">
+                    <span id="hud-level-name" class="text-xs sm:text-sm font-bold text-amber-300 tracking-wide">Level 1: Forest Campout</span>
+                    <div class="flex items-center gap-1.5 mt-1" id="hud-dots">
+                        <!-- Progress dots rendered dynamically -->
+                    </div>
+                </div>
+
+                <!-- Timer & Lives -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <div id="hud-timer-box" class="flex items-center gap-1.5 bg-zinc-900 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+                        <i class="fas fa-clock text-amber-400 text-xs sm:text-sm"></i>
+                        <span id="hud-timer" class="font-mono font-bold text-sm sm:text-base text-white">02:00</span>
+                    </div>
+                    <div class="flex items-center gap-1 bg-rose-950/80 px-2.5 py-1.5 rounded-xl border border-rose-500/40">
+                        <i class="fas fa-heart text-rose-500 text-xs sm:text-sm"></i>
+                        <span id="hud-lives" class="font-bold text-sm sm:text-base text-rose-200">5</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dual Responsive WebGL 3D Comparison Area -->
+            <div id="boards-wrapper" class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-h-[340px] sm:min-h-[400px]">
+                <!-- Original 3D Diorama Pane -->
+                <div id="pane-left" class="viewport-frame rounded-2xl flex flex-col">
+                    <span class="absolute top-2.5 left-2.5 z-10 bg-black/80 backdrop-blur-md text-[10px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg text-amber-300 border border-zinc-700 pointer-events-none">
+                        Original 3D
+                    </span>
+                    <div id="markers-left" class="absolute inset-0 pointer-events-none"></div>
+                </div>
+
+                <!-- Modified 3D Diorama Pane -->
+                <div id="pane-right" class="viewport-frame rounded-2xl flex flex-col">
+                    <span class="absolute top-2.5 left-2.5 z-10 bg-black/80 backdrop-blur-md text-[10px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg text-emerald-400 border border-zinc-700 pointer-events-none">
+                        Spot Differences
+                    </span>
+                    <div id="markers-right" class="absolute inset-0 pointer-events-none"></div>
+                </div>
+            </div>
+
+            <!-- Instruction Banner & Controls Pill Strip -->
+            <div class="flex items-center justify-center gap-2 mt-2.5 flex-wrap bg-black/85 backdrop-blur-md py-1.5 px-3 rounded-2xl border border-zinc-900">
+                <span id="game-toast" class="inline-block text-xs sm:text-sm font-medium text-zinc-300 bg-zinc-900 border border-zinc-800 px-3 py-1 rounded-full">
+                    Point on the 3D scene and tap Submit Spot!
+                </span>
+                <button id="btn-input-mode" onclick="toggleInputMode()" class="text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-full bg-zinc-900 border border-amber-400/40 text-amber-300 hover:bg-zinc-800 transition flex items-center gap-1" title="Switch between Point & Submit or Instant Tap">
+                    <i class="fas fa-crosshairs"></i>
+                    <span id="input-mode-label">Mode: Point & Submit</span>
+                </button>
+                <button id="btn-3d-tilt" onclick="toggle3DTilt()" class="text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-full bg-zinc-900 border border-sky-400/40 text-sky-300 hover:bg-zinc-800 transition flex items-center gap-1" title="Enable live 3D camera parallax peek">
+                    <i class="fas fa-video"></i>
+                    <span id="tilt-mode-label">3D Peek: OFF</span>
+                </button>
+            </div>
+
+            <!-- Bottom Controls Bar (Hints, Submit Spot & Sound) -->
+            <div class="mt-2.5 flex items-center justify-between gap-2 sm:gap-3 bg-black/90 backdrop-blur-md p-2 rounded-2xl border border-zinc-900">
+                <button onclick="toggleSound()" id="btn-sound-game" class="p-3.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 transition shrink-0">
+                    <i class="fas fa-volume-up"></i>
+                </button>
+
+                <!-- Point & Submit Primary Action Button -->
+                <button id="btn-submit-spot" onclick="submitSelectedPoint()" disabled class="btn-game flex-1 max-w-xs py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 text-black game-font font-bold text-base sm:text-lg flex items-center justify-center gap-2 opacity-40 cursor-not-allowed transition-all">
+                    <i class="fas fa-check-circle"></i>
+                    <span>Submit Spot</span>
+                </button>
+
+                <button id="btn-hint" onclick="useHint()" class="btn-game py-3 px-3.5 sm:px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black game-font font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 shrink-0">
+                    <i class="fas fa-lightbulb"></i>
+                    <span class="hidden sm:inline">Hint</span>
+                    <span id="hud-hints" class="bg-black/20 px-2 py-0.5 rounded-lg text-xs sm:text-sm font-extrabold">3</span>
+                </button>
+
+                <button onclick="restartLevel()" class="p-3.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 transition shrink-0" title="Restart Level">
+                    <i class="fas fa-redo"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 4. CUSTOM CONFIRMATION MODAL (No alert())  -->
+        <!-- ========================================== -->
+        <div id="modal-confirm" class="hidden absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-3xl p-6 text-center shadow-2xl animate-pop">
+                <h3 class="text-2xl font-bold text-white mb-2">Pause Game</h3>
+                <p class="text-zinc-400 text-sm mb-6">Your current puzzle progress will be lost if you exit to the menu.</p>
+                <div class="flex flex-col gap-2.5">
+                    <button onclick="closeConfirm()" class="btn-game w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 text-black font-bold">
+                        Resume Playing
+                    </button>
+                    <button onclick="quitAndRevealAnswers()" class="btn-game w-full py-3 rounded-xl bg-zinc-900 border border-amber-400/50 text-amber-300 font-bold flex items-center justify-center gap-2">
+                        <i class="fas fa-eye"></i> Quit & Reveal Answers
+                    </button>
+                    <button onclick="closeConfirm(); navigateTo('menu');" class="btn-game w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 font-semibold text-sm">
+                        Exit to Menu
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- 5. FINAL RESULTS & 3D ANSWER REVEAL SCREEN -->
+        <!-- ========================================== -->
+        <section id="screen-final-results" class="hidden flex-1 flex flex-col p-4 sm:p-6 overflow-y-auto">
+            <!-- Header -->
+            <div class="flex items-center justify-between gap-2 mb-4 bg-black/90 backdrop-blur-md p-3.5 rounded-2xl border border-zinc-800">
+                <div class="flex items-center gap-3">
+                    <div id="final-badge-icon" class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 text-2xl shrink-0">
+                        <i class="fas fa-eye"></i>
+                    </div>
+                    <div>
+                        <h2 id="final-result-title" class="text-2xl sm:text-3xl font-bold text-white leading-tight">Answers Revealed</h2>
+                        <p id="final-result-subtitle" class="text-xs sm:text-sm text-zinc-400">Review every difference in the 3D diorama below</p>
+                    </div>
+                </div>
+                <div id="final-stars-row" class="flex items-center gap-1 text-lg sm:text-2xl">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <!-- Score & Progress Summary Strip -->
+            <div class="grid grid-cols-3 gap-2.5 bg-black/90 backdrop-blur-md p-3.5 rounded-2xl border border-zinc-800 mb-3 text-center">
+                <div>
+                    <p class="text-[11px] uppercase text-zinc-400 font-semibold">Spotted</p>
+                    <p id="final-stat-found" class="text-lg sm:text-xl font-bold text-emerald-400">2 / 4</p>
+                </div>
+                <div class="border-x border-zinc-800">
+                    <p class="text-[11px] uppercase text-zinc-400 font-semibold">Revealed</p>
+                    <p id="final-stat-missed" class="text-lg sm:text-xl font-bold text-amber-400">2</p>
+                </div>
+                <div>
+                    <p class="text-[11px] uppercase text-zinc-400 font-semibold">Final Score</p>
+                    <p id="final-stat-score" class="text-lg sm:text-xl font-bold text-white">400</p>
+                </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="flex items-center justify-center gap-4 text-xs font-semibold mb-3 bg-black/80 py-1.5 px-3 rounded-full self-center border border-zinc-800">
+                <span class="flex items-center gap-1.5 text-emerald-400">
+                    <span class="w-3 h-3 rounded-full border-2 border-emerald-400 inline-block"></span> Spotted by You
+                </span>
+                <span class="flex items-center gap-1.5 text-amber-300">
+                    <span class="w-3 h-3 rounded-full border-2 border-dashed border-amber-400 inline-block"></span> Revealed Answer
+                </span>
+            </div>
+
+            <!-- Side-by-Side / Stacked WebGL 3D Answer Comparison Panes -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 min-h-[260px] sm:min-h-[300px]">
+                <div id="pane-reveal-left" class="viewport-frame rounded-2xl flex flex-col">
+                    <span class="absolute top-2 left-2.5 z-10 bg-black/80 backdrop-blur-md text-[10px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg text-amber-300 border border-zinc-700 pointer-events-none">
+                        Original 3D (Answers)
+                    </span>
+                    <div id="markers-reveal-left" class="absolute inset-0 pointer-events-none"></div>
+                </div>
+                <div id="pane-reveal-right" class="viewport-frame rounded-2xl flex flex-col">
+                    <span class="absolute top-2 left-2.5 z-10 bg-black/80 backdrop-blur-md text-[10px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg text-emerald-400 border border-zinc-700 pointer-events-none">
+                        Modified 3D (Answers)
+                    </span>
+                    <div id="markers-reveal-right" class="absolute inset-0 pointer-events-none"></div>
+                </div>
+            </div>
+
+            <!-- Difference Checklist Chips -->
+            <div class="mb-5 bg-black/90 backdrop-blur-md p-3.5 rounded-2xl border border-zinc-800">
+                <p class="text-[11px] uppercase tracking-wider text-zinc-400 font-bold mb-2">Difference Breakdown</p>
+                <div id="final-diff-list" class="flex flex-wrap gap-2">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <!-- Bottom Navigation Actions -->
+            <div id="final-actions-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-auto">
+                <button id="btn-final-retry" onclick="restartLevel()" class="btn-game py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 text-black game-font font-bold text-base flex items-center justify-center gap-2">
+                    <i class="fas fa-redo"></i> Try Again
+                </button>
+                <button id="btn-final-next" onclick="nextLevel()" class="btn-game py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black game-font font-bold text-base flex items-center justify-center gap-2">
+                    <span>Next Puzzle</span> <i class="fas fa-arrow-right"></i>
+                </button>
+                <button onclick="navigateTo('menu')" class="btn-game py-3.5 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 game-font font-bold text-base flex items-center justify-center gap-2">
+                    <i class="fas fa-th-large text-amber-400"></i> All Levels
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 6. ABOUT US SCREEN                         -->
+        <!-- ========================================== -->
+        <section id="screen-about" class="hidden flex-1 flex flex-col justify-between p-6 sm:p-8 overflow-y-auto bg-black/95 rounded-3xl border border-zinc-900">
+            <div>
+                <button onclick="navigateTo('splash')" class="p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white transition inline-flex items-center gap-2 text-sm font-semibold mb-6">
+                    <i class="fas fa-arrow-left text-amber-400"></i> Back
+                </button>
+
+                <div class="max-w-xl mx-auto">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-emerald-500 flex items-center justify-center text-black text-2xl shadow-lg">
+                            <i class="fas fa-cube"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-3xl font-bold text-white">About ZoomZap 3D</h2>
+                            <p class="text-xs text-amber-400 font-semibold uppercase tracking-wider">WebGL Storybook Puzzle Engine • v2.2</p>
+                        </div>
+                    </div>
+
+                    <p class="text-zinc-300 leading-relaxed mb-6 text-sm sm:text-base">
+                        <strong class="text-white">ZoomZap 3D</strong> combines hand-painted watercolor backdrops with real-time WebGL cel-shaded 3D dioramas, warm sepia ink outlines, and expressive cartoon characters. Choose between <strong class="text-amber-300">Easy</strong> (4 differences, relaxed timer) or <strong class="text-rose-400">Hard</strong> (up to 8 intricate differences) across 8 illustrated worlds!
+                    </p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+                        <div class="bg-zinc-900/90 border border-zinc-800 p-4 rounded-2xl">
+                            <i class="fas fa-paint-brush text-amber-400 text-xl mb-2"></i>
+                            <h3 class="font-bold text-white text-base mb-1">Storybook Toon Shading</h3>
+                            <p class="text-xs text-zinc-400">4-step cel-shaded lighting ramps paired with crisp sepia ink outlines, glossy eyes, and animated props.</p>
+                        </div>
+                        <div class="bg-zinc-900/90 border border-zinc-800 p-4 rounded-2xl">
+                            <i class="fas fa-crosshairs text-emerald-400 text-xl mb-2"></i>
+                            <h3 class="font-bold text-white text-base mb-1">3D Raycast & Point-Submit</h3>
+                            <p class="text-xs text-zinc-400">Lock your target pin with precision on mobile or switch to Instant Tap mode anytime.</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-zinc-950 border border-zinc-800 p-4 rounded-2xl text-xs text-zinc-400">
+                        <p class="font-semibold text-white mb-1">How to Play:</p>
+                        <ul class="list-disc list-inside space-y-1">
+                            <li>Select <strong class="text-amber-300">Easy</strong> or <strong class="text-rose-400">Hard</strong> complexity and pick any of the illustrated 3D dioramas.</li>
+                            <li>Tap or drag on either viewport to aim your crosshair, then tap <strong class="text-emerald-400">Submit Spot</strong>.</li>
+                            <li>Toggle <strong class="text-sky-300">3D Peek</strong> for gentle 3D camera parallax motion, or use a <strong class="text-amber-300">Hint</strong> when stuck.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center text-xs text-zinc-600 mt-6">
+                Powered by WebGL & Three.js • ZoomZap Studio
+            </div>
+        </section>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!-- WEBGL 3D STORYBOOK ENGINE & GAME LOGIC     -->
+    <!-- ========================================== -->
+    <script>
+        /**
+         * ZOOMZAP 3D - WebGL Storybook Cartoon & Lifelike PBR Spot-The-Difference Engine
+         * Enhancements:
+         * - Removed Medium complexity tier; streamlined into Easy (4 diffs, 120s) & Hard (up to 8 diffs, 75s)
+         * - Expanded to 8 total 3D themes (6 available in Easy, 6 in Hard including exclusive Expert worlds)
+         * - Upgraded cartoon artwork helpers (expressive brows, rosy cheeks, glossy eyes, ground contact shadows,
+         *   textured backdrops, and animated props)
+         */
+
+        // --- 1. PROCEDURAL AUDIO ENGINE (Tone.js) ---
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                initAudio();
+                if (!synth) return;
+
+                const now = Tone.now();
+                if (type === 'tap') {
+                    synth.triggerAttackRelease("C5", "32n", now);
+                } else if (type === 'found') {
+                    synth.triggerAttackRelease(["E5", "G5", "C6"], "16n", now);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease(["F3", "E3"], "16n", now);
+                } else if (type === 'hint') {
+                    synth.triggerAttackRelease(["A4", "E5"], "16n", now);
+                } else if (type === 'win') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "8n", now);
+                } else if (type === 'lose') {
+                    synth.triggerAttackRelease(["E4", "D4", "C4"], "8n", now);
+                }
+            } catch (e) {
+                // Fail silently if audio context requires user gesture
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const icons = document.querySelectorAll('#btn-sound-splash i, #btn-sound-game i');
+            icons.forEach(icon => {
+                icon.className = soundEnabled ? 'fas fa-volume-up' : 'fas fa-volume-mute text-zinc-500';
+            });
+            if (soundEnabled) playSound('tap');
+        }
+
+        // --- 2. THREE.JS GLOBALS & STORYBOOK ARTWORK BUILDERS ---
+        let renderer, sceneA, sceneB, camera;
+        let raycaster = null;
+        let pointerNDC = null;
+        let diffTargetsA = [];
+        let diffTargetsB = [];
+        let animatedObjects = [];
+        let toonGradientTex = null;
+        const INK_COLOR = 0x2a1810; // Warm storybook sepia-brown ink outline
+
+        function initToonRampTexture() {
+            if (typeof THREE === 'undefined') return;
+            const colors = new Uint8Array([
+                122, 115, 128, 255, // Deep warm shadow
+                176, 173, 180, 255, // Mid shadow
+                228, 226, 224, 255, // Base sunlit tone
+                255, 253, 245, 255  // Crisp storybook highlight
+            ]);
+            toonGradientTex = new THREE.DataTexture(colors, 4, 1, THREE.RGBAFormat);
+            toonGradientTex.minFilter = THREE.NearestFilter;
+            toonGradientTex.magFilter = THREE.NearestFilter;
+            toonGradientTex.needsUpdate = true;
+        }
+
+        function initWebGL() {
+            if (typeof THREE === 'undefined') {
+                console.error('Three.js failed to load.');
+                return;
+            }
+            raycaster = new THREE.Raycaster();
+            pointerNDC = new THREE.Vector2();
+
+            const canvas = document.getElementById('webgl-canvas');
+            renderer = new THREE.WebGLRenderer({
+                canvas,
+                antialias: true,
+                alpha: true,
+                powerPreference: "high-performance"
+            });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setSize(window.innerWidth || 800, window.innerHeight || 600);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.setScissorTest(true);
+
+            camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+            camera.position.set(0, 1.1, 13.8);
+            camera.lookAt(0, 0.15, 0);
+
+            window.addEventListener('resize', onWindowResize);
+            if (typeof ResizeObserver !== 'undefined') {
+                const ro = new ResizeObserver(() => onWindowResize());
+                ro.observe(document.body);
+            }
+            onWindowResize();
+        }
+
+        function onWindowResize() {
+            if (!renderer) return;
+            const w = window.innerWidth || document.documentElement.clientWidth || 800;
+            const h = window.innerHeight || document.documentElement.clientHeight || 600;
+            renderer.setSize(w, h);
+            updateMarkersScreenPositions();
+        }
+
+        // Creates a cel-shaded cartoon mesh with crisp sepia-brown ink outline
+        function createCartoonMesh(geometry, colorHex, outlineThickness = 0.045) {
+            const group = new THREE.Group();
+            const mat = new THREE.MeshToonMaterial({
+                color: colorHex,
+                gradientMap: toonGradientTex
+            });
+            const mesh = new THREE.Mesh(geometry, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+
+            if (outlineThickness > 0) {
+                const outlineMat = new THREE.MeshBasicMaterial({
+                    color: INK_COLOR,
+                    side: THREE.BackSide
+                });
+                const outline = new THREE.Mesh(geometry, outlineMat);
+                outline.scale.setScalar(1 + outlineThickness);
+                group.add(outline);
+            }
+            return group;
+        }
+
+        // Creates expressive storybook cartoon eyes with glossy white catchlights & brows
+        function createCartoonEyes(spacing = 0.15, radius = 0.08, withBrows = true) {
+            const eyeGroup = new THREE.Group();
+            const scleraMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const pupilMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
+            const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const outlineMat = new THREE.MeshBasicMaterial({ color: INK_COLOR, side: THREE.BackSide });
+
+            [-1, 1].forEach(side => {
+                const single = new THREE.Group();
+                single.position.x = side * spacing;
+
+                const sclera = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 14), scleraMat);
+                sclera.scale.set(0.95, 1.15, 0.55);
+
+                const rim = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.16, 12, 12), outlineMat);
+                rim.scale.set(0.95, 1.15, 0.55);
+
+                const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.58, 12, 12), pupilMat);
+                pupil.scale.set(1, 1.1, 0.5);
+                pupil.position.set(0, -radius * 0.05, radius * 0.45);
+
+                const glint = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.24, 8, 8), glintMat);
+                glint.position.set(-radius * 0.18, radius * 0.22, radius * 0.62);
+
+                single.add(sclera, rim, pupil, glint);
+
+                if (withBrows) {
+                    const brow = new THREE.Mesh(
+                        new THREE.BoxGeometry(radius * 1.5, radius * 0.28, radius * 0.25),
+                        new THREE.MeshBasicMaterial({ color: INK_COLOR })
+                    );
+                    brow.position.set(0, radius * 1.45, 0.35 * radius);
+                    brow.rotation.z = side * -0.15;
+                    single.add(brow);
+                }
+
+                eyeGroup.add(single);
+            });
+            return eyeGroup;
+        }
+
+        // Adds rosy cheeks & inked storybook smile
+        function addCartoonFaceDetails(group, y, z, scale = 1) {
+            const cheekMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+            const cheekGeo = new THREE.SphereGeometry(0.065 * scale, 10, 10);
+            const leftCheek = new THREE.Mesh(cheekGeo, cheekMat);
+            leftCheek.scale.set(1.35, 0.85, 0.35);
+            leftCheek.position.set(-0.22 * scale, y, z);
+
+            const rightCheek = leftCheek.clone();
+            rightCheek.position.set(0.22 * scale, y, z);
+
+            const smile = new THREE.Mesh(
+                new THREE.TorusGeometry(0.085 * scale, 0.02 * scale, 6, 14, Math.PI),
+                new THREE.MeshBasicMaterial({ color: INK_COLOR })
+            );
+            smile.rotation.z = Math.PI;
+            smile.position.set(0, y - 0.01 * scale, z + 0.02);
+            group.add(leftCheek, rightCheek, smile);
+        }
+
+        // Soft ground contact shadow under cartoon characters
+        function addCartoonShadow(sc, x, y, z, rx = 0.65, rz = 0.45, color = 0x365314) {
+            const shadow = new THREE.Mesh(
+                new THREE.CircleGeometry(1, 20),
+                new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28 })
+            );
+            shadow.rotation.x = -Math.PI / 2;
+            shadow.scale.set(rx, rz, 1);
+            shadow.position.set(x, y, z);
+            sc.add(shadow);
+        }
+
+        // Generates a rich hand-painted Canvas 2D storybook sky + rolling distant hills/stars backdrop
+        function createStorybookBackdrop(options) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 768;
+            const ctx = canvas.getContext('2d');
+
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, 560);
+            skyGrad.addColorStop(0, options.skyTop);
+            skyGrad.addColorStop(0.55, options.skyMid);
+            skyGrad.addColorStop(1, options.skyBottom);
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, 1024, 768);
+
+            if (options.stars) {
+                for (let s = 0; s < 55; s++) {
+                    const sx = (s * 173 + 41) % 1024;
+                    const sy = (s * 97 + 23) % 440;
+                    const sr = (s % 3) + 1.5;
+                    ctx.fillStyle = s % 3 === 0 ? '#fef08a' : '#ffffff';
+                    ctx.globalAlpha = 0.55 + (s % 4) * 0.1;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1.0;
+            }
+
+            if (options.sunX !== undefined) {
+                ctx.save();
+                ctx.translate(options.sunX, options.sunY);
+                for (let i = 0; i < 12; i++) {
+                    ctx.rotate(Math.PI / 6);
+                    ctx.fillStyle = 'rgba(255, 251, 235, 0.14)';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(-35, -650);
+                    ctx.lineTo(35, -650);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            const drawCloud = (cx, cy, s) => {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.scale(s, s);
+                ctx.fillStyle = 'rgba(254, 243, 199, 0.75)';
+                ctx.beginPath();
+                ctx.arc(-32, 8, 28, 0, Math.PI * 2);
+                ctx.arc(0, 4, 36, 0, Math.PI * 2);
+                ctx.arc(34, 8, 26, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+                ctx.beginPath();
+                ctx.arc(-30, 2, 26, 0, Math.PI * 2);
+                ctx.arc(0, -4, 34, 0, Math.PI * 2);
+                ctx.arc(32, 2, 24, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            };
+
+            if (options.clouds) {
+                options.clouds.forEach(([cx, cy, s]) => drawCloud(cx, cy, s));
+            }
+
+            if (options.hillColor1) {
+                ctx.fillStyle = options.hillColor1;
+                ctx.beginPath();
+                ctx.moveTo(0, 520);
+                ctx.quadraticCurveTo(260, 420, 540, 500);
+                ctx.quadraticCurveTo(800, 560, 1024, 460);
+                ctx.lineTo(1024, 768);
+                ctx.lineTo(0, 768);
+                ctx.closePath();
+                ctx.fill();
+            }
+            if (options.hillColor2) {
+                ctx.fillStyle = options.hillColor2;
+                ctx.beginPath();
+                ctx.moveTo(0, 560);
+                ctx.quadraticCurveTo(320, 610, 640, 510);
+                ctx.quadraticCurveTo(860, 450, 1024, 530);
+                ctx.lineTo(1024, 768);
+                ctx.lineTo(0, 768);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // Generates a textured meadow, snow, crater, or sandy ground texture
+        function createPaintedGroundTexture(baseColor, darkPatch, lightPatch, hasWindingPath = false, tuftColor = '#3f6212') {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 45; i++) {
+                ctx.fillStyle = i % 2 === 0 ? darkPatch : lightPatch;
+                ctx.globalAlpha = 0.24;
+                ctx.beginPath();
+                ctx.ellipse(
+                    (i * 97) % 512,
+                    (i * 151) % 512,
+                    30 + (i % 40),
+                    16 + (i % 25),
+                    0, 0, Math.PI * 2
+                );
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1.0;
+
+            if (hasWindingPath) {
+                ctx.strokeStyle = '#eab308';
+                ctx.lineWidth = 68;
+                ctx.beginPath();
+                ctx.ellipse(256, 280, 175, 115, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#fde68a';
+                ctx.lineWidth = 46;
+                ctx.beginPath();
+                ctx.ellipse(256, 280, 175, 115, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            if (tuftColor) {
+                for (let g = 0; g < 90; g++) {
+                    const gx = (g * 73 + 19) % 500;
+                    const gy = (g * 137 + 31) % 500;
+                    ctx.strokeStyle = tuftColor;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(gx, gy);
+                    ctx.lineTo(gx - 4, gy - 9);
+                    ctx.moveTo(gx, gy);
+                    ctx.lineTo(gx + 4, gy - 8);
+                    ctx.stroke();
+                }
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // Helper: 3D Cartoon Grass Tufts & Wildflowers
+        function addCartoonFoliage(sc, positions, includeFlowers = true) {
+            positions.forEach(([x, y, z], i) => {
+                const tuft = new THREE.Group();
+                tuft.position.set(x, y, z);
+                [-0.22, 0, 0.22].forEach((rot, bIdx) => {
+                    const blade = createCartoonMesh(
+                        new THREE.ConeGeometry(0.055, 0.34 + (bIdx % 2) * 0.1, 5),
+                        bIdx === 1 ? 0x65a30d : 0x4d7c0f,
+                        0.05
+                    );
+                    blade.position.set((bIdx - 1) * 0.08, 0.15, 0);
+                    blade.rotation.z = rot;
+                    tuft.add(blade);
+                });
+                if (includeFlowers && i % 2 === 0) {
+                    const flowerColor = i % 4 === 0 ? 0xfacc15 : (i % 3 === 0 ? 0xffffff : 0xf472b6);
+                    const blossom = createCartoonMesh(new THREE.DodecahedronGeometry(0.11), flowerColor, 0.05);
+                    blossom.position.set(0, 0.36, 0.05);
+                    const center = createCartoonMesh(new THREE.SphereGeometry(0.05, 8, 8), 0xf59e0b, 0.02);
+                    center.position.set(0, 0.36, 0.14);
+                    tuft.add(blossom, center);
+                }
+                sc.add(tuft);
+            });
+        }
+
+        function setupSceneBase(scene, isLifelike = false) {
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x57534e, isLifelike ? 0.85 : 1.1);
+            hemiLight.position.set(0, 15, 0);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xfffbeb, isLifelike ? 1.15 : 0.88);
+            dirLight.position.set(6, 12, 10);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            scene.add(dirLight);
+        }
+
+        // Registers a 3D hit sphere in both scenes only if active in the current complexity tier
+        function registerDifference(id, label, pos, radius, activeDiffIds) {
+            if (!activeDiffIds.includes(id)) return;
+            const hitGeo = new THREE.SphereGeometry(radius, 12, 12);
+            const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+            const hitA = new THREE.Mesh(hitGeo, hitMat);
+            hitA.position.copy(pos);
+            hitA.userData = { diffId: id, label };
+            sceneA.add(hitA);
+            diffTargetsA.push(hitA);
+
+            const hitB = new THREE.Mesh(hitGeo, hitMat);
+            hitB.position.copy(pos);
+            hitB.userData = { diffId: id, label };
+            sceneB.add(hitB);
+            diffTargetsB.push(hitB);
+        }
+
+        // --- 3. 3D DIORAMA LEVELS DATABASE (8 EXPANDED THEMES ACROSS EASY & HARD) ---
+        const LEVELS = [
+            {
+                id: 0,
+                title: "Forest Campout",
+                subtitle: "Hand-Painted Woodland & Tent",
+                styleBadge: "Storybook Cartoon",
+                themeColor: "from-emerald-500 to-lime-600",
+                icon: "fa-campground",
+                tiers: ['easy', 'hard'],
+                differences: [
+                    { id: "d1", label: "Butterfly / Dragonfly" },
+                    { id: "d2", label: "Marshmallow / Sausage" },
+                    { id: "d3", label: "Mushroom / Frog" },
+                    { id: "d4", label: "Red Mushroom Spots" },
+                    { id: "d5", label: "Pink Blossom" },
+                    { id: "d6", label: "Sky Cloud" },
+                    { id: "d7", label: "Tent Star Emblem" },
+                    { id: "d8", label: "Fox Scarf" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const skyTex = createStorybookBackdrop({
+                        skyTop: '#38bdf8',
+                        skyMid: '#bae6fd',
+                        skyBottom: '#fef9c3',
+                        sunX: 840,
+                        sunY: 130,
+                        clouds: [[210, 140, 1.05], [560, 110, 0.85]],
+                        hillColor1: '#a3e635',
+                        hillColor2: '#84cc16'
+                    });
+                    const groundTex = createPaintedGroundTexture('#bef264', '#84cc16', '#ecfccb', false);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = skyTex;
+
+                        const groundMat = new THREE.MeshToonMaterial({ map: groundTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 6.5), groundMat);
+                        ground.position.set(0, -2.5, -1);
+                        ground.receiveShadow = true;
+                        sc.add(ground);
+
+                        // Layered Storybook Mountains
+                        const mtn1 = createCartoonMesh(new THREE.ConeGeometry(2.7, 5.2, 5), 0x9a5b32, 0.035);
+                        mtn1.position.set(-4.3, 1.5, -3.6);
+                        sc.add(mtn1);
+
+                        const mtn2 = createCartoonMesh(new THREE.ConeGeometry(3.3, 6.2, 5), 0xd6a87c, 0.035);
+                        mtn2.position.set(-1.2, 2.0, -3.9);
+                        const snow = createCartoonMesh(new THREE.ConeGeometry(1.15, 2.1, 5), 0xffffff, 0.03);
+                        snow.position.set(-1.2, 4.1, -3.82);
+                        sc.add(mtn2, snow);
+
+                        // Smiling Cartoon Sun
+                        const sunGroup = new THREE.Group();
+                        sunGroup.position.set(4.5, 3.3, -2.5);
+                        const sun = createCartoonMesh(new THREE.SphereGeometry(0.64, 20, 20), 0xfacc15, 0.055);
+                        sunGroup.add(sun);
+                        for (let r = 0; r < 10; r++) {
+                            const ray = createCartoonMesh(new THREE.ConeGeometry(0.11, 0.36, 6), 0xf59e0b, 0.04);
+                            const angle = (r / 10) * Math.PI * 2;
+                            ray.position.set(Math.cos(angle) * 0.96, Math.sin(angle) * 0.96, 0);
+                            ray.rotation.z = angle - Math.PI / 2;
+                            sunGroup.add(ray);
+                        }
+                        sc.add(sunGroup);
+
+                        // Central Green Camping Tent
+                        const tent = createCartoonMesh(new THREE.ConeGeometry(2.15, 3.15, 4), 0x4d7c0f, 0.035);
+                        tent.position.set(-0.6, 0.5, -0.5);
+                        tent.rotation.y = Math.PI / 4;
+                        const flap = createCartoonMesh(new THREE.ConeGeometry(0.82, 1.85, 3), 0x1a2e05, 0.03);
+                        flap.position.set(-0.6, -0.1, 0.68);
+                        sc.add(tent, flap);
+
+                        // Tiered Cartoon Pine Tree on Right
+                        const pineTrunk = createCartoonMesh(new THREE.CylinderGeometry(0.22, 0.28, 1.3, 8), 0x78350f, 0.05);
+                        pineTrunk.position.set(3.85, -0.6, 0.5);
+                        sc.add(pineTrunk);
+                        for (let t = 0; t < 3; t++) {
+                            const tier = createCartoonMesh(new THREE.ConeGeometry(1.35 - t * 0.26, 1.65, 9), 0x3f6212, 0.04);
+                            tier.position.set(3.85, 0.2 + t * 0.9, 0.5);
+                            sc.add(tier);
+                        }
+
+                        // White Cartoon Bunny with Butterfly Net
+                        const bunnyGroup = new THREE.Group();
+                        bunnyGroup.position.set(-3.2, 1.15, -0.8);
+                        addCartoonShadow(sc, -3.2, -0.24, -0.8, 0.55, 0.35);
+                        const bBody = createCartoonMesh(new THREE.SphereGeometry(0.54, 16, 16), 0xf8fafc, 0.05);
+                        const bTummy = createCartoonMesh(new THREE.SphereGeometry(0.35, 14, 14), 0xfef3c7, 0);
+                        bTummy.position.set(0, -0.05, 0.32);
+                        const bHead = createCartoonMesh(new THREE.SphereGeometry(0.43, 16, 16), 0xf8fafc, 0.05);
+                        bHead.position.y = 0.72;
+                        const bEyes = createCartoonEyes(0.14, 0.085);
+                        bEyes.position.set(0, 0.77, 0.37);
+                        const bNose = createCartoonMesh(new THREE.SphereGeometry(0.06, 8, 8), 0xf472b6, 0.02);
+                        bNose.position.set(0, 0.68, 0.42);
+                        addCartoonFaceDetails(bunnyGroup, 0.65, 0.39, 0.85);
+
+                        [-1, 1].forEach(side => {
+                            const ear = createCartoonMesh(new THREE.CylinderGeometry(0.09, 0.12, 0.72, 10), 0xf8fafc, 0.05);
+                            ear.position.set(side * 0.18, 1.28, 0);
+                            ear.rotation.z = -side * 0.12;
+                            const inner = createCartoonMesh(new THREE.CylinderGeometry(0.045, 0.06, 0.52, 8), 0xf9a8d4, 0);
+                            inner.position.set(side * 0.18, 1.26, 0.08);
+                            inner.rotation.z = -side * 0.12;
+                            bunnyGroup.add(ear, inner);
+                        });
+
+                        const netHandle = createCartoonMesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6), 0x92400e, 0.04);
+                        netHandle.position.set(-0.62, 0.45, 0.25);
+                        netHandle.rotation.z = 0.45;
+                        const netHoop = createCartoonMesh(new THREE.TorusGeometry(0.22, 0.03, 8, 18), 0xe2e8f0, 0.04);
+                        netHoop.position.set(-0.85, 0.92, 0.25);
+                        bunnyGroup.add(bBody, bTummy, bHead, bEyes, bNose, netHandle, netHoop);
+                        sc.add(bunnyGroup);
+                        animatedObjects.push({ obj: bunnyGroup, baseY: 1.15, speed: 2.8, amp: 0.08 });
+
+                        // Orange Cartoon Fox with Bushy Tail
+                        const foxGroup = new THREE.Group();
+                        foxGroup.position.set(-3.4, -0.6, 0.35);
+                        addCartoonShadow(sc, -3.4, -0.24, 0.35, 0.55, 0.35);
+                        const fBody = createCartoonMesh(new THREE.SphereGeometry(0.52, 16, 16), 0xf97316, 0.05);
+                        const fTail = createCartoonMesh(new THREE.ConeGeometry(0.25, 0.78, 10), 0xf97316, 0.045);
+                        fTail.position.set(-0.48, 0.08, -0.12);
+                        fTail.rotation.z = 0.75;
+                        const fTailTip = createCartoonMesh(new THREE.ConeGeometry(0.14, 0.32, 10), 0xffffff, 0.03);
+                        fTailTip.position.set(-0.68, 0.31, -0.12);
+                        fTailTip.rotation.z = 0.75;
+                        const fHead = createCartoonMesh(new THREE.SphereGeometry(0.43, 16, 16), 0xf97316, 0.05);
+                        fHead.position.set(0, 0.66, 0.1);
+                        const fEyes = createCartoonEyes(0.15, 0.08);
+                        fEyes.position.set(0, 0.73, 0.46);
+                        addCartoonFaceDetails(foxGroup, 0.62, 0.47, 0.85);
+                        const fSnout = createCartoonMesh(new THREE.ConeGeometry(0.18, 0.38, 8), 0xffedd5, 0.04);
+                        fSnout.rotation.x = Math.PI / 2;
+                        fSnout.position.set(0, 0.61, 0.52);
+                        [-1, 1].forEach(side => {
+                            const ear = createCartoonMesh(new THREE.ConeGeometry(0.14, 0.36, 6), 0xea580c, 0.04);
+                            ear.position.set(side * 0.24, 1.06, 0.1);
+                            foxGroup.add(ear);
+                        });
+                        foxGroup.add(fBody, fTail, fTailTip, fHead, fEyes, fSnout);
+                        sc.add(foxGroup);
+
+                        // Cartoon Moose (Right of Tent)
+                        const mooseGroup = new THREE.Group();
+                        mooseGroup.position.set(1.85, 0.2, -0.3);
+                        addCartoonShadow(sc, 1.85, -0.24, -0.3, 0.85, 0.45);
+                        const mBody = createCartoonMesh(new THREE.SphereGeometry(0.68, 16, 14), 0x92400e, 0.045);
+                        mBody.scale.set(1.25, 0.85, 0.85);
+                        const mHead = createCartoonMesh(new THREE.SphereGeometry(0.44, 16, 14), 0xb45309, 0.045);
+                        mHead.scale.set(1.15, 0.9, 0.85);
+                        mHead.position.set(0.68, 0.45, 0.1);
+                        const mEyes = createCartoonEyes(0.15, 0.075);
+                        mEyes.position.set(0.72, 0.54, 0.42);
+                        [-0.18, 0.25].forEach(az => {
+                            const antler = createCartoonMesh(new THREE.BoxGeometry(0.65, 0.22, 0.14), 0xfef3c7, 0.04);
+                            antler.position.set(0.55, 0.92, az);
+                            antler.rotation.z = 0.2;
+                            mooseGroup.add(antler);
+                        });
+                        mooseGroup.add(mBody, mHead, mEyes);
+                        sc.add(mooseGroup);
+
+                        // Flickering Campfire (Bottom Left)
+                        const fireGroup = new THREE.Group();
+                        fireGroup.position.set(-4.3, -2.0, 1.25);
+                        const log1 = createCartoonMesh(new THREE.CylinderGeometry(0.11, 0.11, 1.05, 8), 0x78350f, 0.05);
+                        log1.rotation.z = Math.PI / 3;
+                        const log2 = log1.clone();
+                        log2.rotation.z = -Math.PI / 3;
+                        const flameOuter = createCartoonMesh(new THREE.ConeGeometry(0.38, 0.88, 10), 0xf97316, 0.04);
+                        flameOuter.position.y = 0.45;
+                        const flameInner = createCartoonMesh(new THREE.ConeGeometry(0.22, 0.55, 10), 0xfacc15, 0);
+                        flameInner.position.set(0, 0.34, 0.12);
+                        fireGroup.add(log1, log2, flameOuter, flameInner);
+                        sc.add(fireGroup);
+                        animatedObjects.push({ obj: flameOuter, baseScaleY: 1, speed: 8.5, amp: 0.15, isFlame: true });
+
+                        // Grey Cartoon Bird roasting snack
+                        const birdGroup = new THREE.Group();
+                        birdGroup.position.set(-2.3, -1.8, 1.3);
+                        const birdBody = createCartoonMesh(new THREE.SphereGeometry(0.48, 16, 16), 0x94a3b8, 0.05);
+                        const birdWing = createCartoonMesh(new THREE.SphereGeometry(0.26, 12, 12), 0x64748b, 0.045);
+                        birdWing.scale.set(1.2, 0.75, 0.4);
+                        birdWing.position.set(0.08, -0.05, 0.42);
+                        const birdEye = createCartoonEyes(0.12, 0.075);
+                        birdEye.position.set(-0.22, 0.34, 0.35);
+                        const beak = createCartoonMesh(new THREE.ConeGeometry(0.16, 0.36, 8), 0xf43f5e, 0.04);
+                        beak.rotation.z = Math.PI / 2;
+                        beak.position.set(-0.52, 0.24, 0.1);
+                        birdGroup.add(birdBody, birdWing, birdEye, beak);
+                        sc.add(birdGroup);
+
+                        addCartoonFoliage(sc, [
+                            [-4.8, -0.35, 0.8], [-1.9, -0.45, 0.7], [0.9, -0.45, 0.8],
+                            [2.8, -0.45, 1.0], [-1.3, -2.15, 1.4], [0.7, -2.15, 1.4]
+                        ], true);
+
+                        // --- DIFFERENCES ---
+                        if (!(isModified && hasDiff("d1"))) {
+                            const bfly = new THREE.Group();
+                            bfly.position.set(-4.35, 0.45, 0.45);
+                            const w1 = createCartoonMesh(new THREE.SphereGeometry(0.22, 12, 12), 0xf472b6, 0.05);
+                            w1.scale.set(1.2, 0.9, 0.25);
+                            w1.position.set(-0.14, 0.05, 0);
+                            const w2 = w1.clone();
+                            w2.position.set(0.14, 0.05, 0);
+                            bfly.add(w1, w2);
+                            sc.add(bfly);
+                        } else {
+                            const dfly = createCartoonMesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 8), 0xfef08a, 0.06);
+                            dfly.rotation.z = Math.PI / 4;
+                            dfly.position.set(-4.35, 0.45, 0.45);
+                            sc.add(dfly);
+                        }
+
+                        const stick = createCartoonMesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 6), 0x78350f, 0.04);
+                        stick.rotation.z = Math.PI / 4;
+                        stick.position.set(-3.1, -1.5, 1.4);
+                        sc.add(stick);
+
+                        if (!(isModified && hasDiff("d2"))) {
+                            const marsh = createCartoonMesh(new THREE.CylinderGeometry(0.14, 0.14, 0.28, 12), 0xffffff, 0.05);
+                            marsh.rotation.z = Math.PI / 4;
+                            marsh.position.set(-3.55, -1.1, 1.45);
+                            sc.add(marsh);
+                        } else {
+                            const sausage = createCartoonMesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 12), 0xb91c1c, 0.05);
+                            sausage.rotation.z = Math.PI / 4;
+                            sausage.position.set(-3.55, -1.1, 1.45);
+                            sc.add(sausage);
+                        }
+
+                        if (!(isModified && hasDiff("d3"))) {
+                            const mStem = createCartoonMesh(new THREE.CylinderGeometry(0.08, 0.1, 0.3, 8), 0xf1f5f9, 0.05);
+                            mStem.position.set(-0.3, -2.0, 1.2);
+                            const mCap = createCartoonMesh(new THREE.SphereGeometry(0.28, 12, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0x22c55e, 0.05);
+                            mCap.position.set(-0.3, -1.88, 1.2);
+                            sc.add(mStem, mCap);
+                        } else {
+                            const frog = createCartoonMesh(new THREE.SphereGeometry(0.28, 12, 12), 0x65a30d, 0.05);
+                            frog.scale.set(1.25, 0.85, 1);
+                            frog.position.set(-0.3, -1.9, 1.2);
+                            const frogEyes = createCartoonEyes(0.12, 0.075);
+                            frogEyes.position.set(-0.3, -1.7, 1.38);
+                            sc.add(frog, frogEyes);
+                        }
+
+                        const redStem = createCartoonMesh(new THREE.CylinderGeometry(0.09, 0.12, 0.35, 8), 0xffffff, 0.05);
+                        redStem.position.set(1.6, -1.95, 1.2);
+                        const redCap = createCartoonMesh(new THREE.SphereGeometry(0.32, 12, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0xef4444, 0.05);
+                        redCap.position.set(1.6, -1.8, 1.2);
+                        sc.add(redStem, redCap);
+
+                        if (!(isModified && hasDiff("d4"))) {
+                            const dot1 = createCartoonMesh(new THREE.SphereGeometry(0.07, 8, 8), 0xffffff, 0.02);
+                            dot1.position.set(1.48, -1.65, 1.42);
+                            const dot2 = dot1.clone();
+                            dot2.position.set(1.72, -1.65, 1.42);
+                            sc.add(dot1, dot2);
+                        } else {
+                            const bigDot = createCartoonMesh(new THREE.SphereGeometry(0.13, 8, 8), 0xfacc15, 0.03);
+                            bigDot.position.set(1.6, -1.62, 1.44);
+                            sc.add(bigDot);
+                        }
+
+                        if (!(isModified && hasDiff("d5"))) {
+                            const flower = createCartoonMesh(new THREE.DodecahedronGeometry(0.26), 0xf43f5e, 0.05);
+                            flower.position.set(2.15, -0.7, 0.45);
+                            sc.add(flower);
+                        }
+
+                        if (isModified && hasDiff("d6")) {
+                            const cloud2 = createCartoonMesh(new THREE.SphereGeometry(0.42, 16, 16), 0xffffff, 0.05);
+                            cloud2.scale.set(1.65, 0.75, 0.5);
+                            cloud2.position.set(-2.35, 3.25, -2.5);
+                            sc.add(cloud2);
+                        }
+
+                        if (isModified && hasDiff("d7")) {
+                            const star = createCartoonMesh(new THREE.OctahedronGeometry(0.24, 0), 0xfacc15, 0.05);
+                            star.position.set(-0.6, 1.55, 0.35);
+                            sc.add(star);
+                        }
+
+                        if (isModified && hasDiff("d8")) {
+                            const scarf = createCartoonMesh(new THREE.TorusGeometry(0.32, 0.09, 8, 16), 0x3b82f6, 0.045);
+                            scarf.rotation.x = Math.PI / 2;
+                            scarf.position.set(-3.4, -0.22, 0.38);
+                            sc.add(scarf);
+                        }
+                    });
+
+                    registerDifference("d1", "Butterfly / Dragonfly", new THREE.Vector3(-4.35, 0.45, 0.45), 0.75, activeDiffIds);
+                    registerDifference("d2", "Marshmallow / Sausage", new THREE.Vector3(-3.55, -1.1, 1.45), 0.75, activeDiffIds);
+                    registerDifference("d3", "Mushroom / Frog", new THREE.Vector3(-0.3, -1.9, 1.2), 0.75, activeDiffIds);
+                    registerDifference("d4", "Red Mushroom Spots", new THREE.Vector3(1.6, -1.75, 1.3), 0.75, activeDiffIds);
+                    registerDifference("d5", "Pink Blossom", new THREE.Vector3(2.15, -0.7, 0.45), 0.75, activeDiffIds);
+                    registerDifference("d6", "Sky Cloud", new THREE.Vector3(-2.35, 3.25, -2.5), 0.85, activeDiffIds);
+                    registerDifference("d7", "Tent Star Emblem", new THREE.Vector3(-0.6, 1.55, 0.35), 0.75, activeDiffIds);
+                    registerDifference("d8", "Fox Scarf", new THREE.Vector3(-3.4, -0.22, 0.38), 0.75, activeDiffIds);
+                }
+            },
+            {
+                id: 1,
+                title: "Unicycle Pond",
+                subtitle: "Whimsical Circus Clearing",
+                styleBadge: "Storybook Cartoon",
+                themeColor: "from-amber-500 to-orange-600",
+                icon: "fa-bicycle",
+                tiers: ['easy', 'hard'],
+                differences: [
+                    { id: "c1", label: "Missing Giraffe" },
+                    { id: "c2", label: "Umbrella Color" },
+                    { id: "c3", label: "Hippo Hat Band" },
+                    { id: "c4", label: "Lion's Tail" },
+                    { id: "c5", label: "Pond Reeds" },
+                    { id: "c6", label: "Foreground Flower" },
+                    { id: "c7", label: "Pond Lotus" },
+                    { id: "c8", label: "Sky Sun" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const skyTex = createStorybookBackdrop({
+                        skyTop: '#7dd3fc',
+                        skyMid: '#e0f2fe',
+                        skyBottom: '#fef9c3',
+                        sunX: 780,
+                        sunY: 140,
+                        clouds: [[180, 120, 0.9], [480, 95, 1.1], [860, 130, 0.85]],
+                        hillColor1: '#bef264',
+                        hillColor2: '#a3e635'
+                    });
+                    const groundTex = createPaintedGroundTexture('#84cc16', '#65a30d', '#bef264', true);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = skyTex;
+
+                        const groundMat = new THREE.MeshToonMaterial({ map: groundTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 8), groundMat);
+                        ground.position.set(0, -2.7, -1);
+                        sc.add(ground);
+
+                        const pond = createCartoonMesh(new THREE.CylinderGeometry(2.55, 2.55, 0.2, 32), 0x22d3ee, 0.02);
+                        pond.scale.set(1.25, 1, 0.75);
+                        pond.position.set(-0.2, -0.45, 0.3);
+                        sc.add(pond);
+
+                        const rim = createCartoonMesh(new THREE.TorusGeometry(2.6, 0.18, 12, 32), 0x92400e, 0.04);
+                        rim.rotation.x = Math.PI / 2;
+                        rim.scale.set(1.25, 0.75, 1);
+                        rim.position.set(-0.2, -0.4, 0.3);
+                        sc.add(rim);
+
+                        [-4.65, 4.65].forEach((tx, tIdx) => {
+                            const trunk = createCartoonMesh(new THREE.CylinderGeometry(0.28, 0.46, 3.8, 10), 0x78350f, 0.04);
+                            trunk.position.set(tx, 0.6, -1.2);
+                            trunk.rotation.z = tIdx === 0 ? -0.14 : 0.14;
+
+                            const canopy1 = createCartoonMesh(new THREE.DodecahedronGeometry(1.45), 0x65a30d, 0.04);
+                            canopy1.position.set(tx * 0.88, 2.65, -1.0);
+                            const canopy2 = createCartoonMesh(new THREE.DodecahedronGeometry(1.05), 0x84cc16, 0.04);
+                            canopy2.position.set(tx * 0.72, 2.35, -0.7);
+
+                            const leaf = createCartoonMesh(new THREE.SphereGeometry(0.18, 10, 10), 0xf43f5e, 0.04);
+                            leaf.position.set(tx * 0.68, 1.55, -0.6);
+                            sc.add(trunk, canopy1, canopy2, leaf);
+                        });
+
+                        const makeWheel = (x, y, z) => {
+                            const wheel = createCartoonMesh(new THREE.TorusGeometry(0.45, 0.08, 10, 24), 0x1e293b, 0.04);
+                            wheel.position.set(x, y, z);
+                            const hub = createCartoonMesh(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 10), 0x94a3b8, 0.04);
+                            hub.rotation.x = Math.PI / 2;
+                            hub.position.set(x, y, z);
+                            sc.add(wheel, hub);
+                        };
+
+                        // 1. Hippo playing Violin
+                        makeWheel(-0.8, 1.1, -0.5);
+                        const hippo = createCartoonMesh(new THREE.SphereGeometry(0.65, 16, 16), 0x94a3b8, 0.045);
+                        hippo.position.set(-0.8, 2.1, -0.5);
+                        const hippoSnout = createCartoonMesh(new THREE.SphereGeometry(0.42, 14, 14), 0xcbd5e1, 0.04);
+                        hippoSnout.scale.set(1.2, 0.8, 0.9);
+                        hippoSnout.position.set(-0.65, 2.18, 0.05);
+                        const hippoEyes = createCartoonEyes(0.17, 0.085);
+                        hippoEyes.position.set(-0.78, 2.45, 0.08);
+                        const violin = createCartoonMesh(new THREE.BoxGeometry(0.72, 0.22, 0.12), 0xb45309, 0.05);
+                        violin.position.set(-0.25, 2.3, -0.15);
+                        violin.rotation.z = 0.22;
+                        sc.add(hippo, hippoSnout, hippoEyes, violin);
+
+                        // 2. Lion with Red Scarf
+                        makeWheel(0.3, -1.3, 1.2);
+                        const lionBody = createCartoonMesh(new THREE.SphereGeometry(0.54, 16, 16), 0xfbbf24, 0.045);
+                        lionBody.position.set(0.3, -0.3, 1.2);
+                        const lionMane = createCartoonMesh(new THREE.SphereGeometry(0.7, 16, 16), 0x9a3412, 0.045);
+                        lionMane.position.set(0.3, 0.45, 1.2);
+                        const lionFace = createCartoonMesh(new THREE.SphereGeometry(0.45, 16, 16), 0xfbbf24, 0.03);
+                        lionFace.position.set(0.3, 0.42, 1.48);
+                        const lionEyes = createCartoonEyes(0.16, 0.08);
+                        lionEyes.position.set(0.3, 0.5, 1.88);
+                        const lionFacial = new THREE.Group();
+                        addCartoonFaceDetails(lionFacial, 0.4, 1.88, 0.95);
+                        lionFacial.position.x = 0.3;
+                        const scarf = createCartoonMesh(new THREE.TorusGeometry(0.4, 0.12, 8, 16), 0xef4444, 0.04);
+                        scarf.rotation.x = Math.PI / 2;
+                        scarf.position.set(0.3, 0.05, 1.2);
+                        sc.add(lionBody, lionMane, lionFace, lionEyes, lionFacial, scarf);
+
+                        // 3. Gazelle on Unicycle
+                        makeWheel(-3.1, -1.0, 0.8);
+                        const gazelle = createCartoonMesh(new THREE.CylinderGeometry(0.32, 0.38, 1.0, 12), 0xd97706, 0.045);
+                        gazelle.position.set(-3.1, 0.1, 0.8);
+                        const gHead = createCartoonMesh(new THREE.SphereGeometry(0.35, 14, 14), 0xd97706, 0.045);
+                        gHead.position.set(-3.1, 0.82, 0.85);
+                        const gEyes = createCartoonEyes(0.13, 0.075);
+                        gEyes.position.set(-3.1, 0.86, 1.15);
+                        [-0.12, 0.12].forEach(hx => {
+                            const horn = createCartoonMesh(new THREE.ConeGeometry(0.05, 0.45, 8), 0x451a03, 0.04);
+                            horn.position.set(-3.1 + hx, 1.28, 0.82);
+                            sc.add(horn);
+                        });
+                        sc.add(gazelle, gHead, gEyes);
+
+                        addCartoonFoliage(sc, [
+                            [-4.2, -0.5, 0.5], [-3.6, -1.7, 1.3], [-1.4, -1.8, 1.5],
+                            [2.1, -1.75, 1.4], [3.9, -0.55, 0.6], [1.8, 0.8, -0.6]
+                        ], true);
+
+                        // --- DIFFERENCES ---
+                        if (!(isModified && hasDiff("c1"))) {
+                            makeWheel(3.2, -0.1, 0.2);
+                            const gBody = createCartoonMesh(new THREE.SphereGeometry(0.55, 14, 14), 0xfacc15, 0.045);
+                            gBody.position.set(3.2, 0.9, 0.2);
+                            const gNeck = createCartoonMesh(new THREE.CylinderGeometry(0.18, 0.25, 1.4, 10), 0xfacc15, 0.045);
+                            gNeck.position.set(3.1, 1.9, 0.2);
+                            const gSpot1 = createCartoonMesh(new THREE.SphereGeometry(0.11, 8, 8), 0x92400e, 0.02);
+                            gSpot1.position.set(3.1, 1.85, 0.42);
+                            const gSpot2 = gSpot1.clone();
+                            gSpot2.position.set(3.25, 1.05, 0.72);
+                            const gGiraffeEyes = createCartoonEyes(0.12, 0.07);
+                            gGiraffeEyes.position.set(3.05, 2.55, 0.38);
+                            const sweater = createCartoonMesh(new THREE.CylinderGeometry(0.45, 0.55, 0.5, 12), 0x22c55e, 0.045);
+                            sweater.position.set(3.2, 1.1, 0.2);
+                            sc.add(gBody, gNeck, gSpot1, gSpot2, gGiraffeEyes, sweater);
+                        }
+
+                        const umbrellaColor = (isModified && hasDiff("c2")) ? 0xfacc15 : 0xf472b6;
+                        const umbrella = createCartoonMesh(new THREE.ConeGeometry(0.78, 0.45, 16), umbrellaColor, 0.045);
+                        umbrella.rotation.z = -Math.PI / 3;
+                        umbrella.position.set(-2.25, 0.82, 0.9);
+                        sc.add(umbrella);
+
+                        const hat = createCartoonMesh(new THREE.CylinderGeometry(0.25, 0.25, 0.35, 12), 0x1e293b, 0.045);
+                        hat.position.set(-1.1, 2.75, -0.5);
+                        sc.add(hat);
+                        if (isModified && hasDiff("c3")) {
+                            const blueBand = createCartoonMesh(new THREE.CylinderGeometry(0.27, 0.27, 0.1, 12), 0x3b82f6, 0.03);
+                            blueBand.position.set(-1.1, 2.65, -0.5);
+                            sc.add(blueBand);
+                        }
+
+                        if (isModified && hasDiff("c4")) {
+                            const tail = createCartoonMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.55, 8), 0xfbbf24, 0.045);
+                            tail.rotation.z = -Math.PI / 3;
+                            tail.position.set(0.95, -0.25, 1.2);
+                            sc.add(tail);
+                        }
+
+                        const reed1 = createCartoonMesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), 0x15803d, 0.04);
+                        reed1.position.set(-1.5, 0.0, 0.4);
+                        sc.add(reed1);
+                        if (isModified && hasDiff("c5")) {
+                            const reedExtra = createCartoonMesh(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 8), 0x78350f, 0.04);
+                            reedExtra.position.set(-1.85, 0.1, 0.4);
+                            sc.add(reedExtra);
+                        }
+
+                        if (!(isModified && hasDiff("c6"))) {
+                            const lily = createCartoonMesh(new THREE.DodecahedronGeometry(0.32), 0xffffff, 0.05);
+                            lily.position.set(4.1, -1.6, 1.4);
+                            sc.add(lily);
+                        }
+
+                        if (isModified && hasDiff("c7")) {
+                            const pad = createCartoonMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16), 0x22c55e, 0.04);
+                            pad.position.set(1.3, -0.32, 0.45);
+                            const lotus = createCartoonMesh(new THREE.DodecahedronGeometry(0.2), 0xf472b6, 0.04);
+                            lotus.position.set(1.3, -0.18, 0.45);
+                            sc.add(pad, lotus);
+                        }
+
+                        if (isModified && hasDiff("c8")) {
+                            const sun = createCartoonMesh(new THREE.SphereGeometry(0.52, 18, 18), 0xfacc15, 0.05);
+                            sun.position.set(2.2, 3.25, -2.4);
+                            sc.add(sun);
+                        }
+                    });
+
+                    registerDifference("c1", "Missing Giraffe", new THREE.Vector3(3.2, 1.1, 0.2), 1.15, activeDiffIds);
+                    registerDifference("c2", "Umbrella Color", new THREE.Vector3(-2.25, 0.82, 0.9), 0.85, activeDiffIds);
+                    registerDifference("c3", "Hippo Hat Band", new THREE.Vector3(-1.1, 2.7, -0.5), 0.75, activeDiffIds);
+                    registerDifference("c4", "Lion's Tail", new THREE.Vector3(0.95, -0.25, 1.2), 0.75, activeDiffIds);
+                    registerDifference("c5", "Pond Reeds", new THREE.Vector3(-1.7, 0.1, 0.4), 0.8, activeDiffIds);
+                    registerDifference("c6", "Foreground Flower", new THREE.Vector3(4.1, -1.6, 1.4), 0.85, activeDiffIds);
+                    registerDifference("c7", "Pond Lotus", new THREE.Vector3(1.3, -0.25, 0.45), 0.75, activeDiffIds);
+                    registerDifference("c8", "Sky Sun", new THREE.Vector3(2.2, 3.25, -2.4), 0.85, activeDiffIds);
+                }
+            },
+            {
+                id: 2,
+                title: "Coral Reef Adventure",
+                subtitle: "Underwater Sea Creatures & Treasure",
+                styleBadge: "Underwater Cartoon",
+                themeColor: "from-sky-500 to-cyan-600",
+                icon: "fa-fish",
+                tiers: ['easy', 'hard'],
+                differences: [
+                    { id: "o1", label: "Octopus Hat" },
+                    { id: "o2", label: "Fish Species" },
+                    { id: "o3", label: "Starfish Position" },
+                    { id: "o4", label: "Scallop Pearl" },
+                    { id: "o5", label: "Sea Turtle" },
+                    { id: "o6", label: "Treasure Chest" },
+                    { id: "o7", label: "Pink Jellyfish" },
+                    { id: "o8", label: "Air Bubbles" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const oceanSky = createStorybookBackdrop({
+                        skyTop: '#0284c7',
+                        skyMid: '#38bdf8',
+                        skyBottom: '#bae6fd',
+                        sunX: 512,
+                        sunY: 40,
+                        clouds: [],
+                        hillColor1: '#0ea5e9',
+                        hillColor2: '#7dd3fc'
+                    });
+                    const sandTex = createPaintedGroundTexture('#fde047', '#eab308', '#fef9c3', false, null);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = oceanSky;
+
+                        const sandMat = new THREE.MeshToonMaterial({ map: sandTex, gradientMap: toonGradientTex });
+                        const sand = new THREE.Mesh(new THREE.BoxGeometry(16, 4.2, 7), sandMat);
+                        sand.position.set(0, -2.6, -0.5);
+                        sc.add(sand);
+
+                        [-4.4, -3.9, 4.3].forEach((kx, kIdx) => {
+                            for (let seg = 0; seg < 4; seg++) {
+                                const leaf = createCartoonMesh(new THREE.SphereGeometry(0.28, 10, 10), 0x16a34a, 0.045);
+                                leaf.scale.set(0.65, 1.4, 0.4);
+                                leaf.position.set(kx + Math.sin(seg + kIdx) * 0.18, -0.3 + seg * 0.65, -0.8);
+                                sc.add(leaf);
+                            }
+                        });
+
+                        const coral = createCartoonMesh(new THREE.SphereGeometry(0.85, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), 0xf472b6, 0.04);
+                        coral.position.set(-2.5, -0.55, 0.2);
+                        sc.add(coral);
+
+                        // Cheerful Purple Cartoon Octopus
+                        const octoGroup = new THREE.Group();
+                        octoGroup.position.set(0, 0.85, 0.2);
+                        const octoHead = createCartoonMesh(new THREE.SphereGeometry(0.75, 18, 18), 0xa855f7, 0.045);
+                        octoHead.scale.set(1.05, 1.15, 0.95);
+                        const octoEyes = createCartoonEyes(0.22, 0.11);
+                        octoEyes.position.set(0, 0.1, 0.68);
+                        addCartoonFaceDetails(octoGroup, -0.08, 0.68, 1.1);
+                        octoGroup.add(octoHead, octoEyes);
+
+                        for (let t = 0; t < 6; t++) {
+                            const angle = (t / 5 - 0.5) * 2.2;
+                            const leg = createCartoonMesh(new THREE.CylinderGeometry(0.11, 0.06, 0.85, 10), 0x9333ea, 0.045);
+                            leg.position.set(Math.sin(angle) * 0.65, -0.68, Math.cos(angle) * 0.2);
+                            leg.rotation.z = -angle * 0.55;
+                            octoGroup.add(leg);
+                        }
+                        sc.add(octoGroup);
+                        animatedObjects.push({ obj: octoGroup, baseY: 0.85, speed: 2.4, amp: 0.12 });
+
+                        const chestBase = createCartoonMesh(new THREE.BoxGeometry(1.3, 0.7, 0.9), 0x92400e, 0.04);
+                        chestBase.position.set(2.6, -0.25, 0.6);
+                        const chestLid = createCartoonMesh(new THREE.CylinderGeometry(0.45, 0.45, 1.3, 12, 1, false, 0, Math.PI), 0xb45309, 0.04);
+                        chestLid.rotation.z = Math.PI / 2;
+                        chestLid.rotation.y = Math.PI / 2;
+                        chestLid.position.set(2.6, 0.1, 0.6);
+                        sc.add(chestBase, chestLid);
+
+                        if (!(isModified && hasDiff("o1"))) {
+                            const cap = createCartoonMesh(new THREE.CylinderGeometry(0.35, 0.42, 0.28, 14), 0xfacc15, 0.045);
+                            cap.position.set(0, 1.72, 0.2);
+                            sc.add(cap);
+                        } else {
+                            const crown = createCartoonMesh(new THREE.CylinderGeometry(0.42, 0.32, 0.35, 6), 0xef4444, 0.045);
+                            crown.position.set(0, 1.75, 0.2);
+                            sc.add(crown);
+                        }
+
+                        const fishGroup = new THREE.Group();
+                        fishGroup.position.set(-2.9, 1.5, 0.4);
+                        const fishColor = (isModified && hasDiff("o2")) ? 0x2563eb : 0xf97316;
+                        const fishBody = createCartoonMesh(new THREE.SphereGeometry(0.45, 14, 14), fishColor, 0.045);
+                        fishBody.scale.set(1.3, 0.9, 0.6);
+                        const fishTail = createCartoonMesh(new THREE.ConeGeometry(0.28, 0.4, 8), (isModified && hasDiff("o2")) ? 0xfacc15 : 0xf97316, 0.045);
+                        fishTail.rotation.z = -Math.PI / 2;
+                        fishTail.position.set(-0.62, 0, 0);
+                        const fishEye = createCartoonEyes(0.01, 0.08, false);
+                        fishEye.position.set(0.32, 0.08, 0.24);
+                        fishGroup.add(fishBody, fishTail, fishEye);
+                        sc.add(fishGroup);
+
+                        const starMoved = isModified && hasDiff("o3");
+                        const starX = starMoved ? 0.95 : -1.15;
+                        const star = createCartoonMesh(new THREE.OctahedronGeometry(0.36, 0), starMoved ? 0xec4899 : 0xf97316, 0.05);
+                        star.scale.set(1.2, 1.2, 0.35);
+                        star.position.set(starX, -0.42, 1.35);
+                        const starEyes = createCartoonEyes(0.08, 0.045, false);
+                        starEyes.position.set(starX, -0.38, 1.48);
+                        sc.add(star, starEyes);
+
+                        const shellBottom = createCartoonMesh(new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0xf43f5e, 0.045);
+                        shellBottom.position.set(-3.2, -0.45, 1.3);
+                        sc.add(shellBottom);
+                        if (isModified && hasDiff("o4")) {
+                            const pearl = createCartoonMesh(new THREE.SphereGeometry(0.22, 14, 14), 0xffffff, 0.04);
+                            pearl.position.set(-3.2, -0.32, 1.32);
+                            sc.add(pearl);
+                        }
+
+                        if (!(isModified && hasDiff("o5"))) {
+                            const turtleGroup = new THREE.Group();
+                            turtleGroup.position.set(2.9, 1.85, -0.2);
+                            const shell = createCartoonMesh(new THREE.SphereGeometry(0.55, 14, 14, 0, Math.PI * 2, 0, Math.PI / 2), 0x15803d, 0.045);
+                            const tHead = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 12), 0x84cc16, 0.045);
+                            tHead.position.set(-0.62, 0.08, 0.1);
+                            const tEyes = createCartoonEyes(0.07, 0.05, false);
+                            tEyes.position.set(-0.66, 0.14, 0.3);
+                            turtleGroup.add(shell, tHead, tEyes);
+                            sc.add(turtleGroup);
+                        }
+
+                        if (!(isModified && hasDiff("o6"))) {
+                            const lock = createCartoonMesh(new THREE.BoxGeometry(0.24, 0.26, 0.15), 0xfacc15, 0.04);
+                            lock.position.set(2.6, -0.05, 1.08);
+                            sc.add(lock);
+                        } else {
+                            const goldMound = createCartoonMesh(new THREE.SphereGeometry(0.32, 12, 12), 0xfacc15, 0.04);
+                            goldMound.position.set(2.6, 0.35, 0.85);
+                            sc.add(goldMound);
+                        }
+
+                        if (isModified && hasDiff("o7")) {
+                            const jelly = createCartoonMesh(new THREE.SphereGeometry(0.38, 14, 14, 0, Math.PI * 2, 0, Math.PI / 2), 0xf472b6, 0.045);
+                            jelly.position.set(-1.6, 2.75, -0.4);
+                            sc.add(jelly);
+                        }
+
+                        if (!(isModified && hasDiff("o8"))) {
+                            [0, 0.35, 0.65].forEach((by, bi) => {
+                                const bub = createCartoonMesh(new THREE.SphereGeometry(0.14 - bi * 0.03, 12, 12), 0xe0f2fe, 0.04);
+                                bub.position.set(1.25 + bi * 0.12, 1.45 + by, 0.3);
+                                sc.add(bub);
+                            });
+                        }
+                    });
+
+                    registerDifference("o1", "Octopus Hat", new THREE.Vector3(0, 1.75, 0.2), 0.8, activeDiffIds);
+                    registerDifference("o2", "Fish Species", new THREE.Vector3(-2.9, 1.5, 0.4), 0.85, activeDiffIds);
+                    registerDifference("o3", "Starfish Position", new THREE.Vector3(0.95, -0.4, 1.35), 0.85, activeDiffIds);
+                    registerDifference("o4", "Scallop Pearl", new THREE.Vector3(-3.2, -0.35, 1.3), 0.8, activeDiffIds);
+                    registerDifference("o5", "Sea Turtle", new THREE.Vector3(2.9, 1.85, -0.2), 0.95, activeDiffIds);
+                    registerDifference("o6", "Treasure Chest", new THREE.Vector3(2.6, 0.1, 0.95), 0.85, activeDiffIds);
+                    registerDifference("o7", "Pink Jellyfish", new THREE.Vector3(-1.6, 2.75, -0.4), 0.8, activeDiffIds);
+                    registerDifference("o8", "Air Bubbles", new THREE.Vector3(1.32, 1.75, 0.3), 0.8, activeDiffIds);
+                }
+            },
+            {
+                id: 3,
+                title: "Sweet Bakery Café",
+                subtitle: "Frosted Cupcakes & Chef Bear",
+                styleBadge: "Storybook Cartoon",
+                themeColor: "from-pink-500 to-rose-600",
+                icon: "fa-birthday-cake",
+                tiers: ['easy'],
+                differences: [
+                    { id: "b1", label: "Chef Bear's Bowtie" },
+                    { id: "b2", label: "Cupcake Cherry" },
+                    { id: "b3", label: "Macaron Stack" },
+                    { id: "b4", label: "Teapot Color" },
+                    { id: "b5", label: "Strawberry Tart" },
+                    { id: "b6", label: "Bakery Bunting" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const bakeryWall = createStorybookBackdrop({
+                        skyTop: '#fce7f3',
+                        skyMid: '#fbcfe8',
+                        skyBottom: '#fef3c7',
+                        clouds: [],
+                        hillColor1: '#f9a8d4',
+                        hillColor2: '#f472b6'
+                    });
+                    const counterTex = createPaintedGroundTexture('#fde68a', '#f59e0b', '#fef9c3', false, null);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = bakeryWall;
+
+                        // Pastel Wooden Pastry Counter
+                        const counterMat = new THREE.MeshToonMaterial({ map: counterTex, gradientMap: toonGradientTex });
+                        const counter = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 7), counterMat);
+                        counter.position.set(0, -2.55, -0.5);
+                        sc.add(counter);
+
+                        const trim = createCartoonMesh(new THREE.BoxGeometry(16, 0.25, 7.15), 0xf43f5e, 0.02);
+                        trim.position.set(0, -0.35, -0.5);
+                        sc.add(trim);
+
+                        // Striped Bakery Awning at Top
+                        for (let s = -5; s <= 5; s++) {
+                            const stripeColor = Math.abs(s) % 2 === 0 ? 0xf43f5e : 0xffffff;
+                            const awning = createCartoonMesh(new THREE.BoxGeometry(1.1, 0.75, 0.8), stripeColor, 0.03);
+                            awning.position.set(s * 1.1, 3.45, -1.8);
+                            awning.rotation.x = 0.25;
+                            sc.add(awning);
+                        }
+
+                        // Friendly Chef Bear behind Counter
+                        const bearGroup = new THREE.Group();
+                        bearGroup.position.set(0, 0.65, -0.8);
+                        const bearBody = createCartoonMesh(new THREE.SphereGeometry(0.85, 16, 16), 0xffffff, 0.045);
+                        bearBody.position.y = -0.35;
+                        const bearHead = createCartoonMesh(new THREE.SphereGeometry(0.68, 18, 18), 0xb45309, 0.045);
+                        bearHead.position.y = 0.78;
+                        const bearMuzzle = createCartoonMesh(new THREE.SphereGeometry(0.32, 14, 14), 0xfef3c7, 0.03);
+                        bearMuzzle.scale.set(1.2, 0.9, 0.7);
+                        bearMuzzle.position.set(0, 0.66, 0.56);
+                        const bearEyes = createCartoonEyes(0.21, 0.095);
+                        bearEyes.position.set(0, 0.92, 0.58);
+                        addCartoonFaceDetails(bearGroup, 0.72, 0.62, 1.0);
+
+                        [-1, 1].forEach(side => {
+                            const ear = createCartoonMesh(new THREE.SphereGeometry(0.22, 12, 12), 0xb45309, 0.045);
+                            ear.position.set(side * 0.52, 1.32, 0);
+                            bearGroup.add(ear);
+                        });
+
+                        // Puffy White Chef Toque Hat
+                        const hatBase = createCartoonMesh(new THREE.CylinderGeometry(0.38, 0.36, 0.35, 14), 0xffffff, 0.045);
+                        hatBase.position.set(0, 1.48, 0);
+                        const hatPuff = createCartoonMesh(new THREE.SphereGeometry(0.52, 14, 14), 0xffffff, 0.045);
+                        hatPuff.scale.set(1.15, 0.75, 1.15);
+                        hatPuff.position.set(0, 1.78, 0);
+                        bearGroup.add(bearBody, bearHead, bearMuzzle, bearEyes, hatBase, hatPuff);
+                        sc.add(bearGroup);
+                        animatedObjects.push({ obj: bearGroup, baseY: 0.65, speed: 2.2, amp: 0.07 });
+
+                        // Giant Frosted Cupcake on Left Stand
+                        const standL = createCartoonMesh(new THREE.CylinderGeometry(0.95, 0.55, 0.35, 16), 0xf8fafc, 0.04);
+                        standL.position.set(-2.9, -0.1, 0.6);
+                        const wrapper = createCartoonMesh(new THREE.CylinderGeometry(0.75, 0.58, 0.75, 14), 0x38bdf8, 0.045);
+                        wrapper.position.set(-2.9, 0.42, 0.6);
+                        const frosting = createCartoonMesh(new THREE.SphereGeometry(0.78, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), 0xf472b6, 0.045);
+                        frosting.position.set(-2.9, 0.75, 0.6);
+                        sc.add(standL, wrapper, frosting);
+
+                        // --- DIFFERENCES ---
+                        // b1: Chef Bear's Bowtie Color (Red vs Sky Blue)
+                        const tieColor = (isModified && hasDiff("b1")) ? 0x0ea5e9 : 0xef4444;
+                        const tieLeft = createCartoonMesh(new THREE.ConeGeometry(0.18, 0.32, 6), tieColor, 0.04);
+                        tieLeft.rotation.z = -Math.PI / 2;
+                        tieLeft.position.set(-0.16, 0.72, 0.02);
+                        const tieRight = tieLeft.clone();
+                        tieRight.rotation.z = Math.PI / 2;
+                        tieRight.position.set(0.16, 0.72, 0.02);
+                        sc.add(tieLeft, tieRight);
+
+                        // b2: Cherry on Top of Giant Cupcake
+                        if (!(isModified && hasDiff("b2"))) {
+                            const cherry = createCartoonMesh(new THREE.SphereGeometry(0.22, 12, 12), 0xdc2626, 0.045);
+                            cherry.position.set(-2.9, 1.58, 0.6);
+                            sc.add(cherry);
+                        } else {
+                            const lemonSlice = createCartoonMesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 12), 0xfacc15, 0.045);
+                            lemonSlice.rotation.x = Math.PI / 3;
+                            lemonSlice.position.set(-2.9, 1.58, 0.6);
+                            sc.add(lemonSlice);
+                        }
+
+                        // b3: Pastel Macaron Tower on Right
+                        const macColors = [0xf472b6, 0xa855f7, 0x34d399];
+                        macColors.forEach((mc, mIdx) => {
+                            const mac = createCartoonMesh(new THREE.CylinderGeometry(0.45 - mIdx * 0.05, 0.45 - mIdx * 0.05, 0.22, 16), mc, 0.04);
+                            mac.position.set(2.9, 0.05 + mIdx * 0.26, 0.7);
+                            sc.add(mac);
+                        });
+                        if (isModified && hasDiff("b3")) {
+                            const topMac = createCartoonMesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 16), 0xfacc15, 0.04);
+                            topMac.position.set(2.9, 0.83, 0.7);
+                            sc.add(topMac);
+                        }
+
+                        // b4: Ceramic Teapot Color (Mint Green vs Sunny Yellow)
+                        const potColor = (isModified && hasDiff("b4")) ? 0xfacc15 : 0x10b981;
+                        const teapot = createCartoonMesh(new THREE.SphereGeometry(0.55, 16, 16), potColor, 0.045);
+                        teapot.position.set(1.2, 0.22, 1.1);
+                        const spout = createCartoonMesh(new THREE.CylinderGeometry(0.08, 0.14, 0.45, 8), potColor, 0.04);
+                        spout.rotation.z = -0.6;
+                        spout.position.set(1.72, 0.35, 1.1);
+                        sc.add(teapot, spout);
+
+                        // b5: Strawberry Tart in Foreground Left
+                        if (!(isModified && hasDiff("b5"))) {
+                            const tart = createCartoonMesh(new THREE.CylinderGeometry(0.48, 0.42, 0.22, 14), 0xd97706, 0.04);
+                            tart.position.set(-1.3, -0.1, 1.35);
+                            const berry = createCartoonMesh(new THREE.ConeGeometry(0.2, 0.32, 10), 0xef4444, 0.04);
+                            berry.position.set(-1.3, 0.14, 1.35);
+                            sc.add(tart, berry);
+                        }
+
+                        // b6: Hanging Star Charm on Left Awning
+                        if (isModified && hasDiff("b6")) {
+                            const charm = createCartoonMesh(new THREE.OctahedronGeometry(0.28, 0), 0xfacc15, 0.045);
+                            charm.position.set(-3.4, 2.75, -1.2);
+                            sc.add(charm);
+                        }
+                    });
+
+                    registerDifference("b1", "Chef Bear's Bowtie", new THREE.Vector3(0, 0.72, 0.02), 0.75, activeDiffIds);
+                    registerDifference("b2", "Cupcake Cherry", new THREE.Vector3(-2.9, 1.58, 0.6), 0.75, activeDiffIds);
+                    registerDifference("b3", "Macaron Stack", new THREE.Vector3(2.9, 0.65, 0.7), 0.8, activeDiffIds);
+                    registerDifference("b4", "Teapot Color", new THREE.Vector3(1.35, 0.25, 1.1), 0.8, activeDiffIds);
+                    registerDifference("b5", "Strawberry Tart", new THREE.Vector3(-1.3, 0.0, 1.35), 0.75, activeDiffIds);
+                    registerDifference("b6", "Bakery Bunting", new THREE.Vector3(-3.4, 2.75, -1.2), 0.8, activeDiffIds);
+                }
+            },
+            {
+                id: 4,
+                title: "Snowy Penguin Village",
+                subtitle: "Cozy Igloo & Winter Friends",
+                styleBadge: "Winter Cartoon",
+                themeColor: "from-cyan-400 to-blue-600",
+                icon: "fa-snowflake",
+                tiers: ['easy'],
+                differences: [
+                    { id: "w1", label: "Penguin Earmuffs" },
+                    { id: "w2", label: "Snowman Nose" },
+                    { id: "w3", label: "Igloo Lantern" },
+                    { id: "w4", label: "Ice Fishing Bucket" },
+                    { id: "w5", label: "Snowy Pine Star" },
+                    { id: "w6", label: "Sliding Seal" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const winterSky = createStorybookBackdrop({
+                        skyTop: '#0369a1',
+                        skyMid: '#7dd3fc',
+                        skyBottom: '#f0f9ff',
+                        clouds: [[220, 110, 0.95], [760, 125, 0.9]],
+                        hillColor1: '#bae6fd',
+                        hillColor2: '#e0f2fe'
+                    });
+                    const snowTex = createPaintedGroundTexture('#f8fafc', '#cbd5e1', '#ffffff', false, null);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = winterSky;
+
+                        const snowMat = new THREE.MeshToonMaterial({ map: snowTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 7), snowMat);
+                        ground.position.set(0, -2.55, -0.5);
+                        sc.add(ground);
+
+                        // Cozy Domed Igloo on Left
+                        const iglooDome = createCartoonMesh(new THREE.SphereGeometry(1.75, 18, 16, 0, Math.PI * 2, 0, Math.PI / 2), 0xe0f2fe, 0.04);
+                        iglooDome.position.set(-2.7, -0.35, -0.7);
+                        const iglooTunnel = createCartoonMesh(new THREE.CylinderGeometry(0.65, 0.65, 1.1, 14, 1, false, 0, Math.PI), 0xbae6fd, 0.04);
+                        iglooTunnel.rotation.z = Math.PI / 2;
+                        iglooTunnel.rotation.y = Math.PI / 2;
+                        iglooTunnel.position.set(-2.7, -0.35, 0.85);
+                        sc.add(iglooDome, iglooTunnel);
+
+                        // Frosted Pine Tree on Right
+                        const trunk = createCartoonMesh(new THREE.CylinderGeometry(0.2, 0.25, 1.1, 8), 0x78350f, 0.045);
+                        trunk.position.set(3.8, -0.35, -0.4);
+                        sc.add(trunk);
+                        for (let t = 0; t < 3; t++) {
+                            const tier = createCartoonMesh(new THREE.ConeGeometry(1.25 - t * 0.25, 1.45, 9), 0x0f766e, 0.04);
+                            tier.position.set(3.8, 0.35 + t * 0.8, -0.4);
+                            sc.add(tier);
+                        }
+
+                        // Chubby Cartoon Penguin in Center
+                        const pengGroup = new THREE.Group();
+                        pengGroup.position.set(0.2, 0.35, 0.4);
+                        addCartoonShadow(sc, 0.2, -0.34, 0.4, 0.6, 0.4, 0x94a3b8);
+                        const pBody = createCartoonMesh(new THREE.SphereGeometry(0.65, 16, 16), 0x1e293b, 0.045);
+                        pBody.scale.set(0.95, 1.15, 0.85);
+                        const pBelly = createCartoonMesh(new THREE.SphereGeometry(0.48, 14, 14), 0xffffff, 0);
+                        pBelly.scale.set(0.9, 1.1, 0.5);
+                        pBelly.position.set(0, -0.05, 0.38);
+                        const pHead = createCartoonMesh(new THREE.SphereGeometry(0.46, 16, 16), 0x1e293b, 0.045);
+                        pHead.position.y = 0.82;
+                        const pEyes = createCartoonEyes(0.15, 0.085);
+                        pEyes.position.set(0, 0.88, 0.4);
+                        const pBeak = createCartoonMesh(new THREE.ConeGeometry(0.14, 0.32, 8), 0xf97316, 0.04);
+                        pBeak.rotation.x = Math.PI / 2;
+                        pBeak.position.set(0, 0.78, 0.52);
+                        pengGroup.add(pBody, pBelly, pHead, pEyes, pBeak);
+                        sc.add(pengGroup);
+                        animatedObjects.push({ obj: pengGroup, baseY: 0.35, speed: 3.1, amp: 0.08 });
+
+                        // Jolly Snowman on Right-Center
+                        const smBot = createCartoonMesh(new THREE.SphereGeometry(0.58, 14, 14), 0xffffff, 0.045);
+                        smBot.position.set(2.1, 0.15, 0.1);
+                        const smTop = createCartoonMesh(new THREE.SphereGeometry(0.42, 14, 14), 0xffffff, 0.045);
+                        smTop.position.set(2.1, 0.95, 0.1);
+                        const smEyes = createCartoonEyes(0.13, 0.065, false);
+                        smEyes.position.set(2.1, 1.02, 0.48);
+                        sc.add(smBot, smTop, smEyes);
+
+                        // --- DIFFERENCES ---
+                        // w1: Penguin's Pink Earmuffs
+                        if (!(isModified && hasDiff("w1"))) {
+                            [-1, 1].forEach(side => {
+                                const muff = createCartoonMesh(new THREE.SphereGeometry(0.18, 12, 12), 0xf43f5e, 0.045);
+                                muff.position.set(0.2 + side * 0.48, 1.18, 0.4);
+                                sc.add(muff);
+                            });
+                        }
+
+                        // w2: Snowman's Carrot Nose vs Red Button Nose
+                        if (!(isModified && hasDiff("w2"))) {
+                            const carrot = createCartoonMesh(new THREE.ConeGeometry(0.09, 0.38, 8), 0xf97316, 0.04);
+                            carrot.rotation.x = Math.PI / 2;
+                            carrot.position.set(2.1, 0.92, 0.62);
+                            sc.add(carrot);
+                        } else {
+                            const btnNose = createCartoonMesh(new THREE.SphereGeometry(0.11, 10, 10), 0xef4444, 0.04);
+                            btnNose.position.set(2.1, 0.92, 0.54);
+                            sc.add(btnNose);
+                        }
+
+                        // w3: Glowing Yellow Lantern beside Igloo
+                        if (isModified && hasDiff("w3")) {
+                            const lantern = createCartoonMesh(new THREE.CylinderGeometry(0.18, 0.18, 0.36, 10), 0xfacc15, 0.045);
+                            lantern.position.set(-1.5, -0.1, 1.2);
+                            sc.add(lantern);
+                        }
+
+                        // w4: Blue Fish Bucket in Foreground
+                        const bucket = createCartoonMesh(new THREE.CylinderGeometry(0.32, 0.26, 0.42, 12), 0x3b82f6, 0.045);
+                        bucket.position.set(-0.9, -0.15, 1.45);
+                        sc.add(bucket);
+                        if (!(isModified && hasDiff("w4"))) {
+                            const fishTail = createCartoonMesh(new THREE.ConeGeometry(0.16, 0.28, 8), 0xf97316, 0.04);
+                            fishTail.position.set(-0.9, 0.16, 1.45);
+                            sc.add(fishTail);
+                        }
+
+                        // w5: Golden Star atop Pine Tree
+                        if (isModified && hasDiff("w5")) {
+                            const star = createCartoonMesh(new THREE.OctahedronGeometry(0.28, 0), 0xfacc15, 0.045);
+                            star.position.set(3.8, 2.85, -0.4);
+                            sc.add(star);
+                        }
+
+                        // w6: Cute Baby Seal on Right Foreground
+                        if (!(isModified && hasDiff("w6"))) {
+                            const seal = createCartoonMesh(new THREE.SphereGeometry(0.38, 14, 14), 0x94a3b8, 0.045);
+                            seal.scale.set(1.3, 0.85, 0.9);
+                            seal.position.set(3.3, -0.1, 1.25);
+                            const sealEyes = createCartoonEyes(0.11, 0.06, false);
+                            sealEyes.position.set(3.05, 0.05, 1.52);
+                            sc.add(seal, sealEyes);
+                        }
+                    });
+
+                    registerDifference("w1", "Penguin Earmuffs", new THREE.Vector3(0.2, 1.18, 0.4), 0.8, activeDiffIds);
+                    registerDifference("w2", "Snowman Nose", new THREE.Vector3(2.1, 0.92, 0.55), 0.75, activeDiffIds);
+                    registerDifference("w3", "Igloo Lantern", new THREE.Vector3(-1.5, -0.1, 1.2), 0.75, activeDiffIds);
+                    registerDifference("w4", "Ice Fishing Bucket", new THREE.Vector3(-0.9, 0.0, 1.45), 0.75, activeDiffIds);
+                    registerDifference("w5", "Snowy Pine Star", new THREE.Vector3(3.8, 2.85, -0.4), 0.8, activeDiffIds);
+                    registerDifference("w6", "Sliding Seal", new THREE.Vector3(3.2, -0.05, 1.3), 0.85, activeDiffIds);
+                }
+            },
+            {
+                id: 5,
+                title: "Sunny Farmyard Barn",
+                subtitle: "Happy Piglet, Chickens & Tractor",
+                styleBadge: "Storybook Cartoon",
+                themeColor: "from-red-500 to-amber-600",
+                icon: "fa-tractor",
+                tiers: ['easy'],
+                differences: [
+                    { id: "f1", label: "Barn Weathervane" },
+                    { id: "f2", label: "Piglet's Straw Hat" },
+                    { id: "f3", label: "Tractor Exhaust" },
+                    { id: "f4", label: "Sunflower Blossom" },
+                    { id: "f5", label: "Milk Can" },
+                    { id: "f6", label: "Baby Chick" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const farmSky = createStorybookBackdrop({
+                        skyTop: '#38bdf8',
+                        skyMid: '#bae6fd',
+                        skyBottom: '#fef08a',
+                        sunX: 820,
+                        sunY: 110,
+                        clouds: [[190, 120, 1.0], [520, 100, 0.9]],
+                        hillColor1: '#a3e635',
+                        hillColor2: '#65a30d'
+                    });
+                    const fieldTex = createPaintedGroundTexture('#84cc16', '#4d7c0f', '#bef264', false);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = farmSky;
+
+                        const fieldMat = new THREE.MeshToonMaterial({ map: fieldTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 7), fieldMat);
+                        ground.position.set(0, -2.55, -0.5);
+                        sc.add(ground);
+
+                        // Classic Red Storybook Barn on Left
+                        const barnBody = createCartoonMesh(new THREE.BoxGeometry(2.8, 2.2, 2.2), 0xdc2626, 0.035);
+                        barnBody.position.set(-2.8, 0.75, -1.2);
+                        const barnRoof = createCartoonMesh(new THREE.ConeGeometry(2.15, 1.4, 4), 0x7f1d1d, 0.035);
+                        barnRoof.rotation.y = Math.PI / 4;
+                        barnRoof.position.set(-2.8, 2.45, -1.2);
+                        const barnDoor = createCartoonMesh(new THREE.BoxGeometry(1.1, 1.3, 0.12), 0xffffff, 0.03);
+                        barnDoor.position.set(-2.8, 0.3, -0.06);
+                        sc.add(barnBody, barnRoof, barnDoor);
+
+                        // Cheerful Pink Piglet in Center
+                        const pigGroup = new THREE.Group();
+                        pigGroup.position.set(0.1, 0.3, 0.5);
+                        addCartoonShadow(sc, 0.1, -0.34, 0.5, 0.6, 0.4);
+                        const pBody = createCartoonMesh(new THREE.SphereGeometry(0.62, 16, 16), 0xf472b6, 0.045);
+                        const pHead = createCartoonMesh(new THREE.SphereGeometry(0.48, 16, 16), 0xf472b6, 0.045);
+                        pHead.position.set(0, 0.72, 0.1);
+                        const pSnout = createCartoonMesh(new THREE.CylinderGeometry(0.18, 0.2, 0.16, 12), 0xf9a8d4, 0.04);
+                        pSnout.rotation.x = Math.PI / 2;
+                        pSnout.position.set(0, 0.68, 0.56);
+                        const pEyes = createCartoonEyes(0.15, 0.08);
+                        pEyes.position.set(0, 0.84, 0.48);
+                        addCartoonFaceDetails(pigGroup, 0.68, 0.5, 0.9);
+                        pigGroup.add(pBody, pHead, pSnout, pEyes);
+                        sc.add(pigGroup);
+                        animatedObjects.push({ obj: pigGroup, baseY: 0.3, speed: 2.9, amp: 0.08 });
+
+                        // Cute Green Farm Tractor on Right
+                        const tracBody = createCartoonMesh(new THREE.BoxGeometry(1.5, 0.85, 0.95), 0x16a34a, 0.04);
+                        tracBody.position.set(2.9, 0.35, 0.2);
+                        const tracCab = createCartoonMesh(new THREE.BoxGeometry(0.85, 0.85, 0.9), 0x22c55e, 0.04);
+                        tracCab.position.set(3.2, 1.1, 0.2);
+                        const bigWheel = createCartoonMesh(new THREE.TorusGeometry(0.48, 0.14, 10, 20), 0x1e293b, 0.04);
+                        bigWheel.position.set(3.25, 0.1, 0.72);
+                        const smallWheel = createCartoonMesh(new THREE.TorusGeometry(0.28, 0.1, 10, 18), 0x1e293b, 0.04);
+                        smallWheel.position.set(2.3, -0.05, 0.72);
+                        sc.add(tracBody, tracCab, bigWheel, smallWheel);
+
+                        addCartoonFoliage(sc, [[-4.4, -0.4, 0.6], [-1.3, -0.4, 0.7], [1.4, -0.4, 0.8]], false);
+
+                        // --- DIFFERENCES ---
+                        // f1: Golden Rooster Weathervane on Barn Peak
+                        if (!(isModified && hasDiff("f1"))) {
+                            const vane = createCartoonMesh(new THREE.OctahedronGeometry(0.28, 0), 0xfacc15, 0.045);
+                            vane.position.set(-2.8, 3.35, -1.2);
+                            sc.add(vane);
+                        }
+
+                        // f2: Piglet's Yellow Straw Hat
+                        if (isModified && hasDiff("f2")) {
+                            const brim = createCartoonMesh(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 16), 0xfacc15, 0.04);
+                            brim.position.set(0.1, 1.48, 0.6);
+                            const crown = createCartoonMesh(new THREE.CylinderGeometry(0.32, 0.36, 0.26, 14), 0xf59e0b, 0.04);
+                            crown.position.set(0.1, 1.62, 0.6);
+                            sc.add(brim, crown);
+                        }
+
+                        // f3: Tractor Smokestack Pipe
+                        if (!(isModified && hasDiff("f3"))) {
+                            const stack = createCartoonMesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 8), 0x334155, 0.04);
+                            stack.position.set(2.4, 1.05, 0.2);
+                            sc.add(stack);
+                        }
+
+                        // f4: Tall Sunflower next to Barn
+                        const stem = createCartoonMesh(new THREE.CylinderGeometry(0.06, 0.06, 1.3, 8), 0x15803d, 0.04);
+                        stem.position.set(-1.1, 0.25, -0.3);
+                        sc.add(stem);
+                        const flowerColor = (isModified && hasDiff("f4")) ? 0xf43f5e : 0xfacc15;
+                        const petals = createCartoonMesh(new THREE.DodecahedronGeometry(0.35), flowerColor, 0.045);
+                        petals.position.set(-1.1, 0.95, -0.3);
+                        sc.add(petals);
+
+                        // f5: Silver Milk Can by Barn Door
+                        if (isModified && hasDiff("f5")) {
+                            const can = createCartoonMesh(new THREE.CylinderGeometry(0.24, 0.28, 0.65, 12), 0xe2e8f0, 0.045);
+                            can.position.set(-1.8, -0.02, 0.4);
+                            sc.add(can);
+                        }
+
+                        // f6: Little Yellow Baby Chick in Foreground
+                        if (!(isModified && hasDiff("f6"))) {
+                            const chick = createCartoonMesh(new THREE.SphereGeometry(0.26, 12, 12), 0xfef08a, 0.045);
+                            chick.position.set(1.3, -0.1, 1.35);
+                            const cEyes = createCartoonEyes(0.08, 0.045, false);
+                            cEyes.position.set(1.3, -0.04, 1.58);
+                            sc.add(chick, cEyes);
+                        }
+                    });
+
+                    registerDifference("f1", "Barn Weathervane", new THREE.Vector3(-2.8, 3.35, -1.2), 0.8, activeDiffIds);
+                    registerDifference("f2", "Piglet's Straw Hat", new THREE.Vector3(0.1, 1.55, 0.6), 0.8, activeDiffIds);
+                    registerDifference("f3", "Tractor Exhaust", new THREE.Vector3(2.4, 1.05, 0.2), 0.75, activeDiffIds);
+                    registerDifference("f4", "Sunflower Blossom", new THREE.Vector3(-1.1, 0.95, -0.3), 0.8, activeDiffIds);
+                    registerDifference("f5", "Milk Can", new THREE.Vector3(-1.8, 0.0, 0.4), 0.75, activeDiffIds);
+                    registerDifference("f6", "Baby Chick", new THREE.Vector3(1.3, -0.05, 1.4), 0.75, activeDiffIds);
+                }
+            },
+            {
+                id: 6,
+                title: "Galactic Space Station",
+                subtitle: "Astro-Cat, Alien & Moon Craters",
+                styleBadge: "Sci-Fi Cartoon",
+                themeColor: "from-indigo-500 to-purple-700",
+                icon: "fa-rocket",
+                tiers: ['hard'],
+                differences: [
+                    { id: "s1", label: "Rocket Fin Color" },
+                    { id: "s2", label: "Astro-Cat Helmet" },
+                    { id: "s3", label: "Alien Antennae" },
+                    { id: "s4", label: "Ringed Planet" },
+                    { id: "s5", label: "Moon Flag" },
+                    { id: "s6", label: "Glowing Space Crystal" },
+                    { id: "s7", label: "UFO Saucer" },
+                    { id: "s8", label: "Crater Rover" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const spaceSky = createStorybookBackdrop({
+                        skyTop: '#090d16',
+                        skyMid: '#1e1b4b',
+                        skyBottom: '#312e81',
+                        stars: true,
+                        clouds: []
+                    });
+                    const moonTex = createPaintedGroundTexture('#94a3b8', '#64748b', '#cbd5e1', false, null);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = spaceSky;
+
+                        const moonMat = new THREE.MeshToonMaterial({ map: moonTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 7), moonMat);
+                        ground.position.set(0, -2.55, -0.5);
+                        sc.add(ground);
+
+                        // Moon Craters
+                        [[-3.6, 0.9], [1.6, 1.2], [3.8, 0.4]].forEach(([cx, cz]) => {
+                            const crater = createCartoonMesh(new THREE.TorusGeometry(0.55, 0.12, 8, 20), 0x64748b, 0.04);
+                            crater.rotation.x = Math.PI / 2;
+                            crater.position.set(cx, -0.32, cz);
+                            sc.add(crater);
+                        });
+
+                        // Retro Cartoon Rocket Ship on Left
+                        const rocketBody = createCartoonMesh(new THREE.CylinderGeometry(0.55, 0.72, 2.3, 16), 0xf8fafc, 0.04);
+                        rocketBody.position.set(-2.9, 1.0, -0.6);
+                        const noseCone = createCartoonMesh(new THREE.ConeGeometry(0.56, 0.95, 16), 0xef4444, 0.04);
+                        noseCone.position.set(-2.9, 2.6, -0.6);
+                        const windowRim = createCartoonMesh(new THREE.TorusGeometry(0.24, 0.06, 8, 18), 0x38bdf8, 0.04);
+                        windowRim.position.set(-2.9, 1.3, 0.08);
+                        sc.add(rocketBody, noseCone, windowRim);
+
+                        // Cute Orange Astro-Cat in Center
+                        const catGroup = new THREE.Group();
+                        catGroup.position.set(-0.2, 0.4, 0.4);
+                        addCartoonShadow(sc, -0.2, -0.34, 0.4, 0.6, 0.4, 0x334155);
+                        const suit = createCartoonMesh(new THREE.SphereGeometry(0.58, 16, 16), 0xf8fafc, 0.045);
+                        const catHead = createCartoonMesh(new THREE.SphereGeometry(0.45, 16, 16), 0xf97316, 0.045);
+                        catHead.position.y = 0.78;
+                        const catEyes = createCartoonEyes(0.14, 0.085);
+                        catEyes.position.set(0, 0.84, 0.4);
+                        addCartoonFaceDetails(catGroup, 0.72, 0.42, 0.85);
+                        catGroup.add(suit, catHead, catEyes);
+                        sc.add(catGroup);
+                        animatedObjects.push({ obj: catGroup, baseY: 0.4, speed: 2.3, amp: 0.1 });
+
+                        // Friendly Green Three-Eyed Alien on Right
+                        const alienGroup = new THREE.Group();
+                        alienGroup.position.set(2.5, 0.35, 0.2);
+                        const aBody = createCartoonMesh(new THREE.SphereGeometry(0.54, 16, 16), 0x84cc16, 0.045);
+                        const aHead = createCartoonMesh(new THREE.SphereGeometry(0.48, 16, 16), 0x84cc16, 0.045);
+                        aHead.scale.set(1.2, 0.85, 0.9);
+                        aHead.position.y = 0.75;
+                        const aEyes = createCartoonEyes(0.18, 0.08);
+                        aEyes.position.set(0, 0.8, 0.4);
+                        alienGroup.add(aBody, aHead, aEyes);
+                        sc.add(alienGroup);
+
+                        // --- DIFFERENCES ---
+                        // s1: Rocket Booster Fin Color (Red vs Sunny Yellow)
+                        const finColor = (isModified && hasDiff("s1")) ? 0xfacc15 : 0xef4444;
+                        [-1, 1].forEach(side => {
+                            const fin = createCartoonMesh(new THREE.BoxGeometry(0.45, 0.75, 0.12), finColor, 0.04);
+                            fin.position.set(-2.9 + side * 0.75, 0.2, -0.6);
+                            sc.add(fin);
+                        });
+
+                        // s2: Astro-Cat's Gold Visor Antenna
+                        if (isModified && hasDiff("s2")) {
+                            const visorBand = createCartoonMesh(new THREE.TorusGeometry(0.48, 0.06, 8, 20), 0xfacc15, 0.04);
+                            visorBand.position.set(-0.2, 1.18, 0.4);
+                            sc.add(visorBand);
+                        }
+
+                        // s3: Alien's Pink Antennae Tips
+                        if (!(isModified && hasDiff("s3"))) {
+                            [-0.18, 0.18].forEach(ax => {
+                                const stalk = createCartoonMesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 6), 0x84cc16, 0.03);
+                                stalk.position.set(2.5 + ax, 1.58, 0.2);
+                                const tip = createCartoonMesh(new THREE.SphereGeometry(0.09, 8, 8), 0xf43f5e, 0.03);
+                                tip.position.set(2.5 + ax, 1.76, 0.2);
+                                sc.add(stalk, tip);
+                            });
+                        }
+
+                        // s4: Ringed Saturn Planet in Top-Right Sky
+                        const planet = createCartoonMesh(new THREE.SphereGeometry(0.55, 16, 16), 0xfbbf24, 0.04);
+                        planet.position.set(3.4, 2.85, -2.5);
+                        sc.add(planet);
+                        if (!(isModified && hasDiff("s4"))) {
+                            const ring = createCartoonMesh(new THREE.TorusGeometry(0.85, 0.08, 8, 24), 0x38bdf8, 0.03);
+                            ring.rotation.x = 1.2;
+                            ring.rotation.y = 0.3;
+                            ring.position.set(3.4, 2.85, -2.5);
+                            sc.add(ring);
+                        }
+
+                        // s5: Checkered Moon Flag planted near Rocket
+                        if (isModified && hasDiff("s5")) {
+                            const pole = createCartoonMesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6), 0xe2e8f0, 0.03);
+                            pole.position.set(-1.5, 0.2, 0.5);
+                            const flag = createCartoonMesh(new THREE.BoxGeometry(0.55, 0.35, 0.06), 0x10b981, 0.04);
+                            flag.position.set(-1.2, 0.55, 0.5);
+                            sc.add(pole, flag);
+                        }
+
+                        // s6: Glowing Magenta Space Crystal on Left Foreground
+                        const crysColor = (isModified && hasDiff("s6")) ? 0x22d3ee : 0xe879f9;
+                        const crystal = createCartoonMesh(new THREE.OctahedronGeometry(0.35, 0), crysColor, 0.045);
+                        crystal.scale.set(0.75, 1.4, 0.75);
+                        crystal.position.set(-2.2, 0.05, 1.35);
+                        sc.add(crystal);
+
+                        // s7: Tiny UFO Saucer in Upper Center Sky
+                        if (isModified && hasDiff("s7")) {
+                            const ufo = createCartoonMesh(new THREE.SphereGeometry(0.45, 14, 14), 0x94a3b8, 0.04);
+                            ufo.scale.set(1.5, 0.45, 1.5);
+                            ufo.position.set(0.4, 3.0, -2.2);
+                            const dome = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 12), 0x38bdf8, 0.03);
+                            dome.position.set(0.4, 3.18, -2.2);
+                            sc.add(ufo, dome);
+                        }
+
+                        // s8: Mini Moon Rover on Bottom Right
+                        if (!(isModified && hasDiff("s8"))) {
+                            const rover = createCartoonMesh(new THREE.BoxGeometry(0.65, 0.32, 0.45), 0xfacc15, 0.04);
+                            rover.position.set(3.5, -0.05, 1.35);
+                            sc.add(rover);
+                        }
+                    });
+
+                    registerDifference("s1", "Rocket Fin Color", new THREE.Vector3(-2.2, 0.2, -0.6), 0.85, activeDiffIds);
+                    registerDifference("s2", "Astro-Cat Helmet", new THREE.Vector3(-0.2, 1.18, 0.4), 0.75, activeDiffIds);
+                    registerDifference("s3", "Alien Antennae", new THREE.Vector3(2.5, 1.65, 0.2), 0.75, activeDiffIds);
+                    registerDifference("s4", "Ringed Planet", new THREE.Vector3(3.4, 2.85, -2.5), 0.9, activeDiffIds);
+                    registerDifference("s5", "Moon Flag", new THREE.Vector3(-1.35, 0.45, 0.5), 0.8, activeDiffIds);
+                    registerDifference("s6", "Glowing Space Crystal", new THREE.Vector3(-2.2, 0.05, 1.35), 0.75, activeDiffIds);
+                    registerDifference("s7", "UFO Saucer", new THREE.Vector3(0.4, 3.05, -2.2), 0.85, activeDiffIds);
+                    registerDifference("s8", "Crater Rover", new THREE.Vector3(3.5, -0.05, 1.35), 0.8, activeDiffIds);
+                }
+            },
+            {
+                id: 7,
+                title: "Dragon's Castle Courtyard",
+                subtitle: "Baby Dragon, Knight & Treasure Tower",
+                styleBadge: "Fantasy Cartoon",
+                themeColor: "from-violet-600 to-fuchsia-700",
+                icon: "fa-chess-rook",
+                tiers: ['hard'],
+                differences: [
+                    { id: "k1", label: "Castle Tower Banner" },
+                    { id: "k2", label: "Dragon's Flame" },
+                    { id: "k3", label: "Knight's Shield" },
+                    { id: "k4", label: "Magic Potion Bottle" },
+                    { id: "k5", label: "Golden Crown" },
+                    { id: "k6", label: "Castle Drawbridge" },
+                    { id: "k7", label: "Wizard Owl" },
+                    { id: "k8", label: "Stone Torch" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, false);
+                    setupSceneBase(sceneB, false);
+
+                    const fantasySky = createStorybookBackdrop({
+                        skyTop: '#4c1d95',
+                        skyMid: '#c084fc',
+                        skyBottom: '#fde68a',
+                        clouds: [[230, 120, 0.95], [780, 110, 0.85]],
+                        hillColor1: '#86efac',
+                        hillColor2: '#4ade80'
+                    });
+                    const stoneTex = createPaintedGroundTexture('#a3e635', '#65a30d', '#d9f99d', true);
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = fantasySky;
+
+                        const groundMat = new THREE.MeshToonMaterial({ map: stoneTex, gradientMap: toonGradientTex });
+                        const ground = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 7), groundMat);
+                        ground.position.set(0, -2.55, -0.5);
+                        sc.add(ground);
+
+                        // Storybook Stone Castle Keep on Left
+                        const keep = createCartoonMesh(new THREE.BoxGeometry(2.6, 2.8, 2.0), 0xcbd5e1, 0.035);
+                        keep.position.set(-2.9, 1.05, -1.3);
+                        const turretRoof = createCartoonMesh(new THREE.ConeGeometry(1.75, 1.5, 6), 0x7c3aed, 0.035);
+                        turretRoof.position.set(-2.9, 3.15, -1.3);
+                        sc.add(keep, turretRoof);
+
+                        // Friendly Emerald Baby Dragon in Center
+                        const dragGroup = new THREE.Group();
+                        dragGroup.position.set(0.2, 0.4, 0.4);
+                        addCartoonShadow(sc, 0.2, -0.34, 0.4, 0.65, 0.4);
+                        const dBody = createCartoonMesh(new THREE.SphereGeometry(0.62, 16, 16), 0x10b981, 0.045);
+                        const dBelly = createCartoonMesh(new THREE.SphereGeometry(0.42, 14, 14), 0xfef08a, 0);
+                        dBelly.position.set(0, -0.05, 0.35);
+                        const dHead = createCartoonMesh(new THREE.SphereGeometry(0.48, 16, 16), 0x10b981, 0.045);
+                        dHead.position.set(0, 0.78, 0.1);
+                        const dEyes = createCartoonEyes(0.15, 0.085);
+                        dEyes.position.set(0, 0.85, 0.48);
+                        addCartoonFaceDetails(dragGroup, 0.72, 0.5, 0.9);
+                        [-1, 1].forEach(side => {
+                            const wing = createCartoonMesh(new THREE.ConeGeometry(0.28, 0.65, 5), 0xf59e0b, 0.04);
+                            wing.position.set(side * 0.62, 0.45, -0.1);
+                            wing.rotation.z = -side * 0.8;
+                            dragGroup.add(wing);
+                        });
+                        dragGroup.add(dBody, dBelly, dHead, dEyes);
+                        sc.add(dragGroup);
+                        animatedObjects.push({ obj: dragGroup, baseY: 0.4, speed: 2.6, amp: 0.09 });
+
+                        // Chibi Silver Knight on Right
+                        const knightGroup = new THREE.Group();
+                        knightGroup.position.set(2.8, 0.35, 0.3);
+                        const kBody = createCartoonMesh(new THREE.CylinderGeometry(0.42, 0.48, 0.95, 12), 0x94a3b8, 0.045);
+                        const kHelm = createCartoonMesh(new THREE.SphereGeometry(0.44, 14, 14), 0xcbd5e1, 0.045);
+                        kHelm.position.y = 0.78;
+                        const kPlume = createCartoonMesh(new THREE.ConeGeometry(0.16, 0.45, 8), 0xef4444, 0.04);
+                        kPlume.position.set(0, 1.32, 0);
+                        const kEyes = createCartoonEyes(0.13, 0.075);
+                        kEyes.position.set(0, 0.82, 0.38);
+                        knightGroup.add(kBody, kHelm, kPlume, kEyes);
+                        sc.add(knightGroup);
+
+                        // --- DIFFERENCES ---
+                        // k1: Castle Turret Flag Color (Gold vs Crimson)
+                        const bannerColor = (isModified && hasDiff("k1")) ? 0xef4444 : 0xfacc15;
+                        const banner = createCartoonMesh(new THREE.BoxGeometry(0.75, 0.4, 0.08), bannerColor, 0.04);
+                        banner.position.set(-2.45, 3.85, -1.3);
+                        sc.add(banner);
+
+                        // k2: Baby Dragon's Fire Puff
+                        if (isModified && hasDiff("k2")) {
+                            const firePuff = createCartoonMesh(new THREE.DodecahedronGeometry(0.28), 0xf97316, 0.045);
+                            firePuff.position.set(-0.65, 1.05, 0.75);
+                            sc.add(firePuff);
+                        }
+
+                        // k3: Knight's Shield Color (Royal Blue vs Emerald)
+                        const shieldColor = (isModified && hasDiff("k3")) ? 0x10b981 : 0x2563eb;
+                        const shield = createCartoonMesh(new THREE.CylinderGeometry(0.42, 0.35, 0.12, 12), shieldColor, 0.045);
+                        shield.rotation.x = Math.PI / 2;
+                        shield.position.set(2.25, 0.4, 0.75);
+                        sc.add(shield);
+
+                        // k4: Glowing Cyan Potion Bottle on Left Foreground
+                        if (!(isModified && hasDiff("k4"))) {
+                            const potion = createCartoonMesh(new THREE.SphereGeometry(0.26, 12, 12), 0x22d3ee, 0.045);
+                            potion.position.set(-1.3, -0.1, 1.35);
+                            sc.add(potion);
+                        }
+
+                        // k5: Golden Crown resting on Dragon's Head
+                        if (isModified && hasDiff("k5")) {
+                            const crown = createCartoonMesh(new THREE.CylinderGeometry(0.28, 0.22, 0.25, 6), 0xfacc15, 0.04);
+                            crown.position.set(0.2, 1.68, 0.5);
+                            sc.add(crown);
+                        }
+
+                        // k6: Wooden Castle Door Archway
+                        const doorColor = (isModified && hasDiff("k6")) ? 0xf59e0b : 0x78350f;
+                        const door = createCartoonMesh(new THREE.BoxGeometry(1.0, 1.35, 0.14), doorColor, 0.04);
+                        door.position.set(-2.9, 0.32, -0.25);
+                        sc.add(door);
+
+                        // k7: Purple Wizard Owl perched on Castle Wall
+                        if (!(isModified && hasDiff("k7"))) {
+                            const owl = createCartoonMesh(new THREE.SphereGeometry(0.28, 12, 12), 0xa855f7, 0.045);
+                            owl.position.set(-1.85, 2.55, -1.1);
+                            const owlEyes = createCartoonEyes(0.08, 0.055, false);
+                            owlEyes.position.set(-1.85, 2.6, -0.84);
+                            sc.add(owl, owlEyes);
+                        }
+
+                        // k8: Treasure Chest on Bottom Right
+                        if (isModified && hasDiff("k8")) {
+                            const chest = createCartoonMesh(new THREE.BoxGeometry(0.85, 0.52, 0.6), 0xb45309, 0.045);
+                            chest.position.set(3.6, -0.08, 1.25);
+                            sc.add(chest);
+                        }
+                    });
+
+                    registerDifference("k1", "Castle Tower Banner", new THREE.Vector3(-2.45, 3.85, -1.3), 0.85, activeDiffIds);
+                    registerDifference("k2", "Dragon's Flame", new THREE.Vector3(-0.65, 1.05, 0.75), 0.75, activeDiffIds);
+                    registerDifference("k3", "Knight's Shield", new THREE.Vector3(2.25, 0.4, 0.75), 0.8, activeDiffIds);
+                    registerDifference("k4", "Magic Potion Bottle", new THREE.Vector3(-1.3, -0.1, 1.35), 0.75, activeDiffIds);
+                    registerDifference("k5", "Golden Crown", new THREE.Vector3(0.2, 1.68, 0.5), 0.75, activeDiffIds);
+                    registerDifference("k6", "Castle Drawbridge", new THREE.Vector3(-2.9, 0.32, -0.25), 0.85, activeDiffIds);
+                    registerDifference("k7", "Wizard Owl", new THREE.Vector3(-1.85, 2.55, -1.1), 0.75, activeDiffIds);
+                    registerDifference("k8", "Courtyard Chest", new THREE.Vector3(3.6, -0.08, 1.25), 0.85, activeDiffIds);
+                }
+            },
+            {
+                id: 8,
+                title: "Sunlit Artist's Studio",
+                subtitle: "Lifelike 3D PBR Desk & Props",
+                styleBadge: "Lifelike 3D PBR",
+                themeColor: "from-amber-600 to-rose-600",
+                icon: "fa-palette",
+                tiers: ['hard'],
+                differences: [
+                    { id: "l1", label: "Coffee Mug Color" },
+                    { id: "l2", label: "Succulent Plant" },
+                    { id: "l3", label: "Clock Hand" },
+                    { id: "l4", label: "Golden Apple" },
+                    { id: "l5", label: "Reading Glasses" },
+                    { id: "l6", label: "Crooked Wall Frame" },
+                    { id: "l7", label: "Desk Pencil" }
+                ],
+                build(activeDiffIds) {
+                    const hasDiff = (id) => activeDiffIds.includes(id);
+                    sceneA = new THREE.Scene();
+                    sceneB = new THREE.Scene();
+                    setupSceneBase(sceneA, true);
+                    setupSceneBase(sceneB, true);
+
+                    const pbr = (color, roughness = 0.4, metalness = 0.1) =>
+                        new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+                    [sceneA, sceneB].forEach((sc, idx) => {
+                        const isModified = idx === 1;
+                        sc.background = new THREE.Color(0xfef3c7);
+
+                        const desk = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 8), pbr(0x92400e, 0.52, 0.05));
+                        desk.position.set(0, -1.6, 0);
+                        desk.receiveShadow = true;
+                        sc.add(desk);
+
+                        const wall = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), pbr(0xfde68a, 0.92, 0));
+                        wall.position.set(0, 2, -3.5);
+                        sc.add(wall);
+
+                        const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.2, 24), pbr(0xd97706, 0.25, 0.8));
+                        lampBase.position.set(-3.5, -1.2, -0.5);
+                        const lampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6, 12), pbr(0xd97706, 0.25, 0.8));
+                        lampArm.position.set(-3.5, 0.1, -0.5);
+                        const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.9, 24), pbr(0x1e293b, 0.4, 0.3));
+                        lampShade.position.set(-3.1, 1.3, -0.3);
+                        lampShade.rotation.z = -0.4;
+                        sc.add(lampBase, lampArm, lampShade);
+
+                        const book1 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 1.6), pbr(0x1d4ed8, 0.6));
+                        book1.position.set(-1.2, -1.12, 0.4);
+                        const book2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.32, 1.5), pbr(0xb91c1c, 0.6));
+                        book2.position.set(-1.15, -0.78, 0.4);
+                        book2.rotation.y = 0.15;
+                        sc.add(book1, book2);
+
+                        const mugColor = (isModified && hasDiff("l1")) ? 0xf43f5e : 0x0d9488;
+                        const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.42, 0.95, 24), pbr(mugColor, 0.2, 0.1));
+                        mug.position.set(1.1, -0.82, 0.8);
+                        mug.castShadow = true;
+                        sc.add(mug);
+
+                        const plantMod = isModified && hasDiff("l2");
+                        const potColor = plantMod ? 0xf8fafc : 0xc2410c;
+                        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.4, 0.85, 20), pbr(potColor, 0.7));
+                        pot.position.set(3.4, -0.88, -0.3);
+                        sc.add(pot);
+
+                        const plant = new THREE.Mesh(
+                            plantMod ? new THREE.DodecahedronGeometry(0.5) : new THREE.CylinderGeometry(0.25, 0.28, 1.1, 12),
+                            pbr(0x16a34a, 0.5)
+                        );
+                        plant.position.set(3.4, -0.1, -0.3);
+                        sc.add(plant);
+
+                        const clockFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.25, 32), pbr(0x334155, 0.3, 0.7));
+                        clockFrame.rotation.x = Math.PI / 2;
+                        clockFrame.position.set(1.2, -0.45, -1.4);
+                        const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.75, 32), pbr(0xffffff, 0.8));
+                        clockFace.position.set(1.2, -0.45, -1.26);
+                        const hand = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 0.05), pbr(0x0f172a));
+                        hand.position.set((isModified && hasDiff("l3")) ? 0.95 : 1.45, -0.45, -1.23);
+                        sc.add(clockFrame, clockFace, hand);
+
+                        if (!(isModified && hasDiff("l4"))) {
+                            const apple = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 20), pbr(0xeab308, 0.25, 0.4));
+                            apple.position.set(-1.1, -0.32, 0.45);
+                            sc.add(apple);
+                        }
+
+                        if (isModified && hasDiff("l5")) {
+                            const lens1 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 10, 24), pbr(0x1e293b, 0.3, 0.5));
+                            lens1.rotation.x = Math.PI / 2;
+                            lens1.position.set(2.5, -1.25, 1.3);
+                            const lens2 = lens1.clone();
+                            lens2.position.set(3.15, -1.25, 1.3);
+                            sc.add(lens1, lens2);
+                        }
+
+                        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 0.12), pbr(0x78350f, 0.5));
+                        frame.position.set(-1.0, 2.3, -3.4);
+                        if (isModified && hasDiff("l6")) frame.rotation.z = 0.25;
+                        const art = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), pbr(0x38bdf8, 0.6));
+                        art.position.set(-1.0, 2.3, -3.33);
+                        if (isModified && hasDiff("l6")) art.rotation.z = 0.25;
+                        sc.add(frame, art);
+
+                        if (!(isModified && hasDiff("l7"))) {
+                            const pencil = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 8), pbr(0xfacc15, 0.4));
+                            pencil.rotation.z = Math.PI / 2;
+                            pencil.rotation.y = 0.3;
+                            pencil.position.set(-0.3, -1.24, 1.45);
+                            sc.add(pencil);
+                        }
+                    });
+
+                    registerDifference("l1", "Coffee Mug Color", new THREE.Vector3(1.1, -0.82, 0.8), 0.8, activeDiffIds);
+                    registerDifference("l2", "Succulent Plant", new THREE.Vector3(3.4, -0.4, -0.3), 0.85, activeDiffIds);
+                    registerDifference("l3", "Clock Hand", new THREE.Vector3(1.2, -0.45, -1.3), 0.85, activeDiffIds);
+                    registerDifference("l4", "Golden Apple", new THREE.Vector3(-1.1, -0.32, 0.45), 0.75, activeDiffIds);
+                    registerDifference("l5", "Reading Glasses", new THREE.Vector3(2.8, -1.25, 1.3), 0.85, activeDiffIds);
+                    registerDifference("l6", "Crooked Wall Frame", new THREE.Vector3(-1.0, 2.3, -3.4), 0.95, activeDiffIds);
+                    registerDifference("l7", "Desk Pencil", new THREE.Vector3(-0.3, -1.24, 1.45), 0.8, activeDiffIds);
+                }
+            }
+        ];
+
+        // --- 4. GAME STATE & CONFIGURATION (EASY & HARD ONLY) ---
+        const DIFFICULTY_CONFIG = {
+            easy: { diffCount: 4, timeLimit: 120, hints: 3, lives: 5, multiplier: 1.0 },
+            hard: { diffCount: 8, timeLimit: 75,  hints: 3, lives: 4, multiplier: 2.5 }
+        };
+
+        let gameState = {
+            difficulty: 'easy',
+            currentLevelId: 0,
+            activeDiffIds: [],
+            foundDiffIds: [],
+            revealedDiffIds: [],
+            hintHighlightId: null,
+            inputMode: 'point',
+            selectedTarget: null,
+            isDraggingPin: false,
+            tilt3D: false,
+            animTime: 0,
+            timeLeft: 120,
+            lives: 5,
+            hintsLeft: 3,
+            timerInterval: null,
+            isPlaying: false,
+            starsEarned: JSON.parse(localStorage.getItem('zoomzap3d_stars_v2') || '{}')
+        };
+
+        function getLevelsForCurrentDifficulty() {
+            return LEVELS.filter(lvl => lvl.tiers.includes(gameState.difficulty));
+        }
+
+        function toggleInputMode() {
+            playSound('tap');
+            gameState.inputMode = gameState.inputMode === 'point' ? 'instant' : 'point';
+            gameState.selectedTarget = null;
+            updateSubmitButtonState();
+
+            const label = document.getElementById('input-mode-label');
+            const submitBtn = document.getElementById('btn-submit-spot');
+
+            if (gameState.inputMode === 'point') {
+                label.textContent = 'Mode: Point & Submit';
+                submitBtn.classList.remove('hidden');
+                showToast('Tap or drag on a 3D scene to aim, then tap Submit Spot!');
+            } else {
+                label.textContent = 'Mode: Instant Tap';
+                submitBtn.classList.add('hidden');
+                showToast('Tap directly on the 3D differences!');
+            }
+            updateMarkersScreenPositions();
+        }
+
+        function toggle3DTilt() {
+            playSound('tap');
+            gameState.tilt3D = !gameState.tilt3D;
+            const label = document.getElementById('tilt-mode-label');
+            const btn = document.getElementById('btn-3d-tilt');
+            label.textContent = `3D Peek: ${gameState.tilt3D ? 'ON' : 'OFF'}`;
+            if (gameState.tilt3D) {
+                btn.classList.add('bg-sky-500/20', 'border-sky-400');
+                showToast('3D Camera Parallax enabled!');
+            } else {
+                btn.classList.remove('bg-sky-500/20', 'border-sky-400');
+                showToast('3D Camera locked to front view.');
+            }
+        }
+
+        function updateSubmitButtonState() {
+            const btn = document.getElementById('btn-submit-spot');
+            if (!btn) return;
+            if (gameState.selectedTarget) {
+                btn.disabled = false;
+                btn.classList.remove('opacity-40', 'cursor-not-allowed');
+                btn.classList.add('ring-2', 'ring-emerald-300');
+            } else {
+                btn.disabled = true;
+                btn.classList.add('opacity-40', 'cursor-not-allowed');
+                btn.classList.remove('ring-2', 'ring-emerald-300');
+            }
+        }
+
+        function setDifficulty(diff) {
+            if (!DIFFICULTY_CONFIG[diff]) diff = 'easy';
+            playSound('tap');
+            gameState.difficulty = diff;
+
+            ['easy', 'hard'].forEach(d => {
+                const btn = document.getElementById(`diff-${d}`);
+                if (!btn) return;
+                if (d === diff) {
+                    btn.className = d === 'easy'
+                        ? "diff-btn py-3 px-3 rounded-xl font-bold text-sm sm:text-base transition flex flex-col items-center gap-0.5 bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-lg"
+                        : "diff-btn py-3 px-3 rounded-xl font-bold text-sm sm:text-base transition flex flex-col items-center gap-0.5 bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-lg";
+                } else {
+                    btn.className = "diff-btn py-3 px-3 rounded-xl font-bold text-sm sm:text-base transition flex flex-col items-center gap-0.5 text-zinc-300 hover:bg-zinc-900";
+                }
+            });
+
+            renderLevelsMenu();
+        }
+
+        function renderLevelsMenu() {
+            const grid = document.getElementById('levels-grid');
+            grid.innerHTML = '';
+
+            const availableLevels = getLevelsForCurrentDifficulty();
+            let totalStars = 0;
+            const maxStars = availableLevels.length * 3;
+            const cfg = DIFFICULTY_CONFIG[gameState.difficulty];
+
+            const sectionLabel = document.getElementById('levels-section-label');
+            const countBadge = document.getElementById('levels-count-badge');
+            if (sectionLabel) {
+                sectionLabel.textContent = gameState.difficulty === 'easy'
+                    ? '2. Choose Illustrated 3D Scene (Easy Collection)'
+                    : '2. Choose Illustrated 3D Scene (Hard Collection)';
+            }
+            if (countBadge) {
+                countBadge.textContent = `${availableLevels.length} Worlds`;
+            }
+
+            availableLevels.forEach(level => {
+                const starKey = `${level.id}_${gameState.difficulty}`;
+                const stars = gameState.starsEarned[starKey] || 0;
+                totalStars += stars;
+                const countForTier = Math.min(cfg.diffCount, level.differences.length);
+                const isTierExclusive = level.tiers.length === 1;
+
+                let starsHtml = '';
+                for (let s = 1; s <= 3; s++) {
+                    starsHtml += `<i class="fas fa-star text-xs ${s <= stars ? 'text-amber-400' : 'text-zinc-700'}"></i>`;
+                }
+
+                const exclusiveTag = isTierExclusive
+                    ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-white/10 text-[9px] text-white uppercase">${gameState.difficulty} Exclusive</span>`
+                    : '';
+
+                const card = document.createElement('button');
+                card.onclick = () => startLevel(level.id);
+                card.className = `btn-game text-left p-4 rounded-2xl bg-zinc-900/95 hover:bg-zinc-800/90 border border-zinc-800 hover:border-amber-400/40 flex items-center gap-4 group`;
+                card.innerHTML = `
+                    <div class="w-16 h-16 rounded-2xl bg-gradient-to-br ${level.themeColor} flex items-center justify-center text-white text-2xl shadow-md shrink-0 group-hover:scale-105 transition">
+                        <i class="fas ${level.icon}"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400 truncate">${level.styleBadge} • ${countForTier} Diffs${exclusiveTag}</span>
+                            <div class="flex gap-1 shrink-0">${starsHtml}</div>
+                        </div>
+                        <h3 class="text-lg font-bold text-white truncate">${level.title}</h3>
+                        <p class="text-xs text-zinc-400 truncate">${level.subtitle}</p>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+
+            document.getElementById('total-stars-display').textContent = `${totalStars} / ${maxStars}`;
+        }
+
+        // --- 5. NAVIGATION ROUTER ---
+        function navigateTo(screenName) {
+            playSound('tap');
+            ['splash', 'menu', 'game', 'final-results', 'about'].forEach(id => {
+                const el = document.getElementById(`screen-${id}`);
+                if (el) el.classList.add('hidden');
+            });
+            document.getElementById('modal-confirm').classList.add('hidden');
+
+            const target = document.getElementById(`screen-${screenName}`);
+            if (target) target.classList.remove('hidden');
+
+            if (screenName === 'menu') {
+                gameState.isPlaying = false;
+                clearInterval(gameState.timerInterval);
+                renderLevelsMenu();
+            } else if (screenName === 'game') {
+                requestAnimationFrame(() => {
+                    onWindowResize();
+                    updateMarkersScreenPositions();
+                });
+            } else if (screenName === 'final-results') {
+                gameState.isPlaying = false;
+                clearInterval(gameState.timerInterval);
+                requestAnimationFrame(() => {
+                    onWindowResize();
+                    updateRevealMarkersScreenPositions();
+                });
+            } else {
+                gameState.isPlaying = false;
+                clearInterval(gameState.timerInterval);
+            }
+        }
+
+        // --- 6. GAMEPLAY CORE LOGIC ---
+        function startLevel(levelId) {
+            const cfg = DIFFICULTY_CONFIG[gameState.difficulty];
+            const level = LEVELS.find(l => l.id === levelId) || LEVELS[0];
+            const countForTier = Math.min(cfg.diffCount, level.differences.length);
+
+            gameState.currentLevelId = level.id;
+            gameState.activeDiffIds = level.differences.slice(0, countForTier).map(d => d.id);
+            gameState.foundDiffIds = [];
+            gameState.revealedDiffIds = [];
+            gameState.hintHighlightId = null;
+            gameState.selectedTarget = null;
+            gameState.isDraggingPin = false;
+            gameState.timeLeft = cfg.timeLimit;
+            gameState.lives = cfg.lives;
+            gameState.hintsLeft = cfg.hints;
+            gameState.isPlaying = true;
+
+            diffTargetsA = [];
+            diffTargetsB = [];
+            animatedObjects = [];
+            level.build(gameState.activeDiffIds);
+
+            navigateTo('game');
+            updateHUD();
+            updateSubmitButtonState();
+            updateMarkersScreenPositions();
+            startTimer();
+            showToast(gameState.inputMode === 'point'
+                ? `Point on a 3D difference & tap Submit Spot (${countForTier} total)`
+                : `Find ${countForTier} differences!`);
+        }
+
+        function restartLevel() {
+            playSound('tap');
+            startLevel(gameState.currentLevelId);
+        }
+
+        function nextLevel() {
+            playSound('tap');
+            const available = getLevelsForCurrentDifficulty();
+            const currentIdx = available.findIndex(l => l.id === gameState.currentLevelId);
+            const nextObj = available[(currentIdx + 1) % available.length] || available[0];
+            startLevel(nextObj.id);
+        }
+
+        function startTimer() {
+            clearInterval(gameState.timerInterval);
+            gameState.timerInterval = setInterval(() => {
+                if (!gameState.isPlaying) return;
+                gameState.timeLeft--;
+                updateHUD();
+
+                if (gameState.timeLeft <= 0) {
+                    endGame(false, "Time's Up!");
+                }
+            }, 1000);
+        }
+
+        function updateHUD() {
+            const available = getLevelsForCurrentDifficulty();
+            const level = LEVELS.find(l => l.id === gameState.currentLevelId) || LEVELS[0];
+            const displayIdx = Math.max(0, available.findIndex(l => l.id === level.id)) + 1;
+            document.getElementById('hud-level-name').textContent = `Lvl ${displayIdx}: ${level.title}`;
+
+            const dotsContainer = document.getElementById('hud-dots');
+            dotsContainer.innerHTML = '';
+            gameState.activeDiffIds.forEach(id => {
+                const found = gameState.foundDiffIds.includes(id);
+                const dot = document.createElement('span');
+                dot.className = `w-2.5 h-2.5 rounded-full transition-all ${found ? 'bg-emerald-400 scale-125 shadow-[0_0_8px_#34d399]' : 'bg-zinc-700'}`;
+                dotsContainer.appendChild(dot);
+            });
+
+            const mins = Math.floor(gameState.timeLeft / 60).toString().padStart(2, '0');
+            const secs = (gameState.timeLeft % 60).toString().padStart(2, '0');
+            const timerEl = document.getElementById('hud-timer');
+            timerEl.textContent = `${mins}:${secs}`;
+            timerEl.className = gameState.timeLeft <= 15
+                ? "font-mono font-bold text-sm sm:text-base text-rose-400 animate-pulse"
+                : "font-mono font-bold text-sm sm:text-base text-white";
+
+            document.getElementById('hud-lives').textContent = gameState.lives;
+            document.getElementById('hud-hints').textContent = gameState.hintsLeft;
+
+            const hintBtn = document.getElementById('btn-hint');
+            if (gameState.hintsLeft <= 0) {
+                hintBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                hintBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('game-toast');
+            toast.textContent = msg;
+            toast.className = isError
+                ? "inline-block text-xs sm:text-sm font-bold text-rose-300 bg-rose-500/20 border border-rose-500/30 px-3.5 py-1 rounded-full animate-shake"
+                : "inline-block text-xs sm:text-sm font-medium text-emerald-200 bg-emerald-500/15 border border-emerald-500/25 px-3.5 py-1 rounded-full";
+        }
+
+        function useHint() {
+            if (!gameState.isPlaying) return;
+            if (gameState.hintsLeft <= 0) {
+                showToast("No hints remaining!", true);
+                playSound('wrong');
+                return;
+            }
+
+            const remaining = gameState.activeDiffIds.filter(id => !gameState.foundDiffIds.includes(id));
+            if (remaining.length === 0) return;
+
+            playSound('hint');
+            gameState.hintsLeft--;
+            gameState.hintHighlightId = remaining[0];
+            updateHUD();
+
+            const level = LEVELS.find(l => l.id === gameState.currentLevelId) || LEVELS[0];
+            const diffObj = level.differences.find(d => d.id === gameState.hintHighlightId);
+            showToast(`Hint: Look closely at "${diffObj ? diffObj.label : 'highlighted spot'}"!`);
+            updateMarkersScreenPositions();
+        }
+
+        function confirmQuit() {
+            playSound('tap');
+            gameState.isPlaying = false;
+            document.getElementById('modal-confirm').classList.remove('hidden');
+        }
+
+        function closeConfirm() {
+            playSound('tap');
+            document.getElementById('modal-confirm').classList.add('hidden');
+            gameState.isPlaying = true;
+        }
+
+        function quitAndRevealAnswers() {
+            playSound('lose');
+            gameState.isPlaying = false;
+            clearInterval(gameState.timerInterval);
+            gameState.selectedTarget = null;
+            gameState.hintHighlightId = null;
+
+            gameState.revealedDiffIds = gameState.activeDiffIds.filter(
+                id => !gameState.foundDiffIds.includes(id)
+            );
+
+            showFinalResultsScreen({
+                status: 'quit',
+                title: 'Answers Revealed',
+                subtitle: 'You ended the round early. Every 3D difference is highlighted below!',
+                stars: 0
+            });
+        }
+
+        function showFinalResultsScreen({ status, title, subtitle, stars }) {
+            const cfg = DIFFICULTY_CONFIG[gameState.difficulty];
+            const level = LEVELS.find(l => l.id === gameState.currentLevelId) || LEVELS[0];
+            const totalDiffs = gameState.activeDiffIds.length;
+            const foundCount = gameState.foundDiffIds.length;
+            const revealedCount = gameState.revealedDiffIds.length;
+
+            const badge = document.getElementById('final-badge-icon');
+            if (status === 'win') {
+                badge.className = "w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-2xl shrink-0";
+                badge.innerHTML = '<i class="fas fa-trophy"></i>';
+            } else if (status === 'quit') {
+                badge.className = "w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 text-2xl shrink-0";
+                badge.innerHTML = '<i class="fas fa-eye"></i>';
+            } else {
+                badge.className = "w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-400 text-2xl shrink-0";
+                badge.innerHTML = '<i class="fas fa-heart-broken"></i>';
+            }
+
+            document.getElementById('final-result-title').textContent = title;
+            document.getElementById('final-result-subtitle').textContent = subtitle;
+
+            const starsRow = document.getElementById('final-stars-row');
+            starsRow.innerHTML = '';
+            for (let s = 1; s <= 3; s++) {
+                starsRow.innerHTML += `<i class="fas fa-star ${s <= stars ? 'text-amber-400 drop-shadow' : 'text-zinc-700'}"></i>`;
+            }
+
+            const score = Math.round((foundCount * 200 + (status === 'win' ? gameState.timeLeft * 10 : 0)) * cfg.multiplier);
+            document.getElementById('final-stat-found').textContent = `${foundCount} / ${totalDiffs}`;
+            document.getElementById('final-stat-missed').textContent = `${revealedCount}`;
+            document.getElementById('final-stat-score').textContent = score.toLocaleString();
+
+            const listEl = document.getElementById('final-diff-list');
+            listEl.innerHTML = '';
+            gameState.activeDiffIds.forEach((id, idx) => {
+                const diff = level.differences.find(d => d.id === id);
+                const wasFound = gameState.foundDiffIds.includes(id);
+                const chip = document.createElement('span');
+                chip.className = wasFound
+                    ? "px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5"
+                    : "px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-semibold flex items-center gap-1.5";
+                chip.innerHTML = `<i class="fas ${wasFound ? 'fa-check-circle' : 'fa-search'}"></i> #${idx + 1} ${diff ? diff.label : 'Difference'}`;
+                listEl.appendChild(chip);
+            });
+
+            const actionsGrid = document.getElementById('final-actions-grid');
+            const retryBtn = document.getElementById('btn-final-retry');
+            if (status === 'win') {
+                retryBtn.classList.add('hidden');
+                actionsGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-auto";
+            } else {
+                retryBtn.classList.remove('hidden');
+                actionsGrid.className = "grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-auto";
+            }
+
+            navigateTo('final-results');
+        }
+
+        function endGame(isWin, reasonTitle = "") {
+            gameState.isPlaying = false;
+            clearInterval(gameState.timerInterval);
+
+            const cfg = DIFFICULTY_CONFIG[gameState.difficulty];
+            gameState.revealedDiffIds = gameState.activeDiffIds.filter(
+                id => !gameState.foundDiffIds.includes(id)
+            );
+
+            let stars = 0;
+            if (isWin) {
+                playSound('win');
+                const lifeRatio = gameState.lives / cfg.lives;
+                if (lifeRatio >= 0.8 && gameState.timeLeft >= 15) stars = 3;
+                else if (lifeRatio >= 0.5) stars = 2;
+                else stars = 1;
+
+                const starKey = `${gameState.currentLevelId}_${gameState.difficulty}`;
+                if ((gameState.starsEarned[starKey] || 0) < stars) {
+                    gameState.starsEarned[starKey] = stars;
+                    localStorage.setItem('zoomzap3d_stars_v2', JSON.stringify(gameState.starsEarned));
+                }
+            } else {
+                playSound('lose');
+            }
+
+            showFinalResultsScreen({
+                status: isWin ? 'win' : 'lose',
+                title: isWin ? 'Puzzle Complete!' : (reasonTitle || 'Round Over'),
+                subtitle: isWin
+                    ? 'Eagle eyes! Every 3D difference spotted.'
+                    : 'Check out the missed differences highlighted in the 3D scene below!',
+                stars
+            });
+        }
+
+        // --- 7. 3D TO 2D PROJECTION & RAYCAST HIT DETECTION ---
+        function projectToPane(worldPos, paneEl) {
+            if (!camera || !paneEl) return { x: -100, y: -100 };
+            const rect = paneEl.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return { x: -100, y: -100 };
+
+            camera.aspect = rect.width / rect.height;
+            camera.updateProjectionMatrix();
+
+            const projected = worldPos.clone().project(camera);
+            const x = (projected.x * 0.5 + 0.5) * rect.width;
+            const y = (-projected.y * 0.5 + 0.5) * rect.height;
+            return { x, y };
+        }
+
+        function updateMarkersScreenPositions() {
+            const markersLeft = document.getElementById('markers-left');
+            const markersRight = document.getElementById('markers-right');
+            const paneLeft = document.getElementById('pane-left');
+            const paneRight = document.getElementById('pane-right');
+            if (!markersLeft || !markersRight || !paneLeft || !paneRight) return;
+
+            markersLeft.innerHTML = '';
+            markersRight.innerHTML = '';
+
+            diffTargetsA.forEach(target => {
+                const id = target.userData.diffId;
+                if (gameState.foundDiffIds.includes(id)) {
+                    const posL = projectToPane(target.position, paneLeft);
+                    const posR = projectToPane(target.position, paneRight);
+
+                    const ringL = document.createElement('div');
+                    ringL.className = 'found-ring';
+                    ringL.style.left = `${posL.x}px`;
+                    ringL.style.top = `${posL.y}px`;
+                    markersLeft.appendChild(ringL);
+
+                    const ringR = document.createElement('div');
+                    ringR.className = 'found-ring';
+                    ringR.style.left = `${posR.x}px`;
+                    ringR.style.top = `${posR.y}px`;
+                    markersRight.appendChild(ringR);
+                } else if (gameState.hintHighlightId === id) {
+                    const posR = projectToPane(target.position, paneRight);
+                    const hint = document.createElement('div');
+                    hint.className = 'hint-ring';
+                    hint.style.left = `${posR.x}px`;
+                    hint.style.top = `${posR.y}px`;
+                    markersRight.appendChild(hint);
+                }
+            });
+
+            if (gameState.selectedTarget) {
+                const { normX, normY } = gameState.selectedTarget;
+                const rectL = paneLeft.getBoundingClientRect();
+                const rectR = paneRight.getBoundingClientRect();
+
+                const pinL = document.createElement('div');
+                pinL.className = 'target-pin';
+                pinL.style.left = `${normX * rectL.width}px`;
+                pinL.style.top = `${normY * rectL.height}px`;
+                markersLeft.appendChild(pinL);
+
+                const pinR = document.createElement('div');
+                pinR.className = 'target-pin';
+                pinR.style.left = `${normX * rectR.width}px`;
+                pinR.style.top = `${normY * rectR.height}px`;
+                markersRight.appendChild(pinR);
+            }
+        }
+
+        function updateRevealMarkersScreenPositions() {
+            const markersLeft = document.getElementById('markers-reveal-left');
+            const markersRight = document.getElementById('markers-reveal-right');
+            const paneLeft = document.getElementById('pane-reveal-left');
+            const paneRight = document.getElementById('pane-reveal-right');
+            if (!markersLeft || !markersRight || !paneLeft || !paneRight) return;
+
+            markersLeft.innerHTML = '';
+            markersRight.innerHTML = '';
+
+            diffTargetsA.forEach(target => {
+                const id = target.userData.diffId;
+                const diffIndex = gameState.activeDiffIds.indexOf(id) + 1;
+                const posL = projectToPane(target.position, paneLeft);
+                const posR = projectToPane(target.position, paneRight);
+
+                if (gameState.foundDiffIds.includes(id)) {
+                    [ [markersLeft, posL], [markersRight, posR] ].forEach(([container, pos]) => {
+                        const ring = document.createElement('div');
+                        ring.className = 'found-ring';
+                        ring.style.left = `${pos.x}px`;
+                        ring.style.top = `${pos.y}px`;
+                        container.appendChild(ring);
+                    });
+                } else if (gameState.revealedDiffIds.includes(id)) {
+                    [ [markersLeft, posL], [markersRight, posR] ].forEach(([container, pos]) => {
+                        const ring = document.createElement('div');
+                        ring.className = 'revealed-ring';
+                        ring.style.left = `${pos.x}px`;
+                        ring.style.top = `${pos.y}px`;
+                        const badge = document.createElement('span');
+                        badge.className = 'revealed-badge';
+                        badge.textContent = `#${diffIndex}`;
+                        ring.appendChild(badge);
+                        container.appendChild(ring);
+                    });
+                }
+            });
+        }
+
+        function raycastPaneNormCoords(normX, normY, paneEl) {
+            if (!raycaster || !pointerNDC || !camera) return null;
+            const rect = paneEl.getBoundingClientRect();
+            pointerNDC.x = normX * 2 - 1;
+            pointerNDC.y = -(normY * 2 - 1);
+
+            camera.aspect = rect.width / rect.height;
+            camera.updateProjectionMatrix();
+            raycaster.setFromCamera(pointerNDC, camera);
+
+            const intersects = raycaster.intersectObjects(diffTargetsA, false);
+            return intersects.length > 0 ? intersects[0].object.userData : null;
+        }
+
+        function evaluateSpotSubmission(normX, normY, paneEl) {
+            const matchedDiff = raycastPaneNormCoords(normX, normY, paneEl);
+
+            if (matchedDiff) {
+                if (gameState.foundDiffIds.includes(matchedDiff.diffId)) {
+                    showToast(`Already found: ${matchedDiff.label}`);
+                    return;
+                }
+
+                playSound('found');
+                gameState.foundDiffIds.push(matchedDiff.diffId);
+                if (gameState.hintHighlightId === matchedDiff.diffId) {
+                    gameState.hintHighlightId = null;
+                }
+
+                updateHUD();
+                updateMarkersScreenPositions();
+
+                const remaining = gameState.activeDiffIds.length - gameState.foundDiffIds.length;
+                if (remaining === 0) {
+                    setTimeout(() => endGame(true), 500);
+                } else {
+                    showToast(`Spot Verified: ${matchedDiff.label}! (${remaining} left)`);
+                }
+            } else {
+                playSound('wrong');
+                gameState.lives--;
+
+                const rect = paneEl.getBoundingClientRect();
+                const mark = document.createElement('div');
+                mark.className = 'wrong-mark';
+                mark.textContent = '✖';
+                mark.style.left = `${normX * rect.width}px`;
+                mark.style.top = `${normY * rect.height}px`;
+                paneEl.appendChild(mark);
+                setTimeout(() => mark.remove(), 580);
+
+                const wrapper = document.getElementById('boards-wrapper');
+                wrapper.classList.remove('animate-shake');
+                void wrapper.offsetWidth;
+                wrapper.classList.add('animate-shake');
+
+                updateHUD();
+
+                if (gameState.lives <= 0) {
+                    setTimeout(() => endGame(false, "Out of Hearts!"), 420);
+                } else {
+                    showToast("Not a difference! -1 Heart", true);
+                }
+            }
+        }
+
+        function submitSelectedPoint() {
+            if (!gameState.isPlaying || !gameState.selectedTarget) return;
+            const { normX, normY, paneEl } = gameState.selectedTarget;
+            gameState.selectedTarget = null;
+            updateSubmitButtonState();
+            updateMarkersScreenPositions();
+            evaluateSpotSubmission(normX, normY, paneEl);
+        }
+
+        function getNormalizedPaneCoords(event, paneEl) {
+            const rect = paneEl.getBoundingClientRect();
+            const clientX = event.touches ? event.touches[0].clientX : event.clientX;
+            const clientY = event.touches ? event.touches[0].clientY : event.clientY;
+            const normX = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width));
+            const normY = Math.max(0.02, Math.min(0.98, (clientY - rect.top) / rect.height));
+            return { normX, normY };
+        }
+
+        function setupPanePointerEvents() {
+            const paneLeft = document.getElementById('pane-left');
+            const paneRight = document.getElementById('pane-right');
+
+            [paneLeft, paneRight].forEach(paneEl => {
+                paneEl.addEventListener('pointerdown', (e) => {
+                    if (!gameState.isPlaying) return;
+                    e.preventDefault();
+                    const { normX, normY } = getNormalizedPaneCoords(e, paneEl);
+
+                    if (gameState.inputMode === 'instant') {
+                        evaluateSpotSubmission(normX, normY, paneEl);
+                    } else {
+                        playSound('tap');
+                        gameState.isDraggingPin = true;
+                        gameState.selectedTarget = { normX, normY, paneEl };
+                        updateSubmitButtonState();
+                        showToast('Target locked! Drag to adjust or tap "Submit Spot".');
+                        updateMarkersScreenPositions();
+                    }
+                });
+
+                paneEl.addEventListener('pointermove', (e) => {
+                    if (!gameState.isPlaying || gameState.inputMode !== 'point' || !gameState.isDraggingPin) return;
+                    e.preventDefault();
+                    const { normX, normY } = getNormalizedPaneCoords(e, paneEl);
+                    gameState.selectedTarget = { normX, normY, paneEl };
+                    updateMarkersScreenPositions();
+                });
+            });
+
+            window.addEventListener('pointerup', () => {
+                gameState.isDraggingPin = false;
+            });
+            window.addEventListener('pointercancel', () => {
+                gameState.isDraggingPin = false;
+            });
+        }
+
+        // --- 8. WEBGL RENDER LOOP (SYNCHRONIZED DUAL SCISSOR VIEWPORTS) ---
+        function renderViewport(scene, rect, fullW, fullH) {
+            if (!rect || rect.width <= 0 || rect.height <= 0 || !renderer || !camera) return;
+
+            const glX = rect.left;
+            const glY = fullH - rect.bottom;
+
+            camera.aspect = rect.width / rect.height;
+            camera.updateProjectionMatrix();
+
+            renderer.setViewport(glX, glY, rect.width, rect.height);
+            renderer.setScissor(glX, glY, rect.width, rect.height);
+            renderer.render(scene, camera);
+        }
+
+        function animationLoop() {
+            requestAnimationFrame(animationLoop);
+            gameState.animTime += 0.016;
+
+            animatedObjects.forEach(item => {
+                if (!item || !item.obj) return;
+                if (item.isFlame) {
+                    item.obj.scale.y = item.baseScaleY + Math.sin(gameState.animTime * item.speed) * item.amp;
+                } else {
+                    item.obj.position.y = item.baseY + Math.sin(gameState.animTime * item.speed) * item.amp;
+                }
+            });
+
+            if (camera) {
+                if (gameState.tilt3D) {
+                    camera.position.x = Math.sin(gameState.animTime * 1.3) * 1.85;
+                    camera.position.y = 1.25 + Math.cos(gameState.animTime * 1.1) * 0.45;
+                } else {
+                    camera.position.x += (0 - camera.position.x) * 0.14;
+                    camera.position.y += (1.1 - camera.position.y) * 0.14;
+                }
+                camera.lookAt(0, 0.15, 0);
+            }
+
+            if (!renderer || !sceneA || !sceneB) return;
+
+            const width = window.innerWidth || 800;
+            const height = window.innerHeight || 600;
+
+            const gameScreen = document.getElementById('screen-game');
+            const revealScreen = document.getElementById('screen-final-results');
+
+            if (gameScreen && !gameScreen.classList.contains('hidden')) {
+                const paneL = document.getElementById('pane-left');
+                const paneR = document.getElementById('pane-right');
+                renderViewport(sceneA, paneL.getBoundingClientRect(), width, height);
+                renderViewport(sceneB, paneR.getBoundingClientRect(), width, height);
+                if (gameState.tilt3D) {
+                    updateMarkersScreenPositions();
+                }
+            } else if (revealScreen && !revealScreen.classList.contains('hidden')) {
+                const revL = document.getElementById('pane-reveal-left');
+                const revR = document.getElementById('pane-reveal-right');
+                renderViewport(sceneA, revL.getBoundingClientRect(), width, height);
+                renderViewport(sceneB, revR.getBoundingClientRect(), width, height);
+            } else {
+                renderer.setViewport(0, 0, width, height);
+                renderer.setScissor(0, 0, width, height);
+                renderer.clear();
+            }
+        }
+
+        // --- BOOT ENGINE ON WINDOW LOAD ---
+        window.onload = function () {
+            try {
+                initToonRampTexture();
+                initWebGL();
+                setupPanePointerEvents();
+                LEVELS[0].build(LEVELS[0].differences.slice(0, 4).map(d => d.id));
+                animationLoop();
+            } catch (err) {
+                console.error('ZoomZap 3D Boot Error:', err);
+            }
+        };
+    </script>
+</body>
+</html>
